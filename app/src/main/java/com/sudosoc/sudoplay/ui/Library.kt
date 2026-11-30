@@ -94,7 +94,7 @@ fun SongsTab(vm: PlayerViewModel) {
             Spacer(Modifier.weight(1f))
             Text("${list.size}", color = t.text.copy(alpha = 0.6f))
         }
-        if (vm.loading) SkeletonList()
+        if (vm.loading && vm.songs.isEmpty()) SkeletonList()
         else if (list.isEmpty()) {
             if (query.isBlank()) EmptyState("Nothing found on this phone yet. Add some music, then rescan.", "Rescan library") { vm.refreshLibrary() }
             else EmptyState("Nothing matches “$query”", "Clear search") { query = "" }

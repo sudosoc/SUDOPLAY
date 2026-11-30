@@ -33,6 +33,12 @@ object Backup {
         val root = JSONObject(json)
         if (root.optString("app") != "SUDOPLAY") return false
         val p = root.getJSONObject("prefs")
+        // read and check the whole file first: a damaged backup must not wipe the current settings
+        val playlists = root.optString("playlists", "")
+        val parsed = org.json.JSONArray(playlists)
+        for (i in 0 until parsed.length()) parsed.getJSONObject(i).let { it.getString("id"); it.getString("name"); val s = it.getJSONArray("songs"); for (n in 0 until s.length()) s.getLong(n) }
+        val onlineLib = root.optString("onlinelib", "")
+        if (onlineLib.isNotBlank()) JSONObject(onlineLib)
         val e = prefs.edit().clear()
         for (k in p.keys()) {
             val o = p.getJSONObject(k)
@@ -44,9 +50,10 @@ object Backup {
                 "s" -> e.putString(k, o.getString("v"))
             }
         }
+        AsyncFile.flush()
+        File(ctx.filesDir, "playlists.json").writeText(playlists)
+        if (onlineLib.isNotBlank()) File(ctx.filesDir, "onlinelib.json").writeText(onlineLib)
         e.commit()
-        File(ctx.filesDir, "playlists.json").writeText(root.optString("playlists", "[]"))
-        root.optString("onlinelib", "").takeIf { it.isNotBlank() }?.let { File(ctx.filesDir, "onlinelib.json").writeText(it) }
         true
     }.getOrDefault(false)
 }

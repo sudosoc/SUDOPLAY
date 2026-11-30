@@ -37,30 +37,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openAppSettings() {
+        startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+    }
+
     companion object { const val ACTION_OPEN_PLAYER = "com.sudosoc.sudoplay.OPEN_PLAYER" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.sudosoc.sudoplay.data.CrashLog.install(this)
         com.sudosoc.sudoplay.data.NetState.start(this)
+        com.sudosoc.sudoplay.data.TagWriter.recover(this)
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
             var granted by remember { mutableStateOf(hasAudio()) }
+            var asked by remember { mutableStateOf(false) }
             val perms = remember {
                 buildList {
                     add(audioPerm)
                     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                    // Android 8 / 9 need this to save downloads into the shared Music folder
+                    if (Build.VERSION.SDK_INT < 29) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 }.toTypedArray()
             }
             val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 granted = hasAudio()
-                if (granted) vm.refreshLibrary()
+                // also after a refusal: the (empty) scan lets the saved online queue come back
+                vm.refreshLibrary()
+                // "Grant access" was pressed but Android no longer shows the question: open the app's settings page
+                if (!granted && asked && !shouldShowRequestPermissionRationale(audioPerm)) openAppSettings()
+            }
+            // coming back from the settings page with the permission switched on
+            androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                if (!granted && hasAudio()) { granted = true; vm.refreshLibrary() }
+                onPauseOrDispose { }
             }
             LaunchedEffect(Unit) {
                 if (granted) vm.refreshLibrary() else launcher.launch(perms)
+                if (granted && Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) launcher.launch(perms)
             }
-            SudoApp(vm, granted) { launcher.launch(perms) }
+            SudoApp(vm, granted) { asked = true; launcher.launch(perms) }
         }
     }
 }

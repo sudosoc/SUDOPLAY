@@ -60,7 +60,7 @@ internal fun SoundPage(vm: PlayerViewModel, onBack: () -> Unit) {
         SliderRow("Fade between songs", if (s.crossfade.value == 0) "Off" else "${s.crossfade.value} s", s.crossfade.value.toFloat(), 0f..12f, steps = 11, onDone = { vm.applyMisc() }) { s.crossfade.set(it.toInt()) }
         HintLine("Overlaps the end of a song with the start of the next. Takes effect on the next track change.")
         SwitchRow("Even out loudness (ReplayGain)", "Brings every song to a similar volume so you stop touching the volume key", s.replayGain.value) { s.replayGain.set(it); vm.applyMisc() }
-        SwitchRow("Sound per output", "Remembers your EQ for each headphones / speaker (now: ${vm.outputName})", s.deviceEq.value) { s.deviceEq.set(it) }
+        SwitchRow("Sound per output", "Off: one sound everywhere. On: each headphones / speaker remembers its own (now: ${vm.outputName})", s.deviceEq.value) { s.deviceEq.set(it) }
         SectionLabel("Playback")
         SwitchRow("Skip silence", "Jumps over silent gaps inside tracks — good for lectures and live recordings", s.skipSilence.value) { s.skipSilence.set(it); vm.applyMisc() }
         SwitchRow("Fade out when the sleep timer ends", "Volume eases down over the last 15 seconds instead of cutting off", s.sleepFade.value) { s.sleepFade.set(it) }

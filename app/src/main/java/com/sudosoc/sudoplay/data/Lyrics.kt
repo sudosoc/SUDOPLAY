@@ -23,8 +23,31 @@ object LyricsLoader {
                 if (lrc.exists() && lrc.canRead()) parse(lrc.readText())?.let { return it }
             }
         }
+        readFromFolder(ctx, song)?.let { text -> parse(text)?.let { return it } }
         return readUslt(ctx, song)?.let { parse(it) } ?: LyricsFetcher.cached(ctx, song)
     }
+
+    const val FOLDER_KEY = "lrc_tree"
+
+    /** "/storage/emulated/0/Music/a/b.mp3" → "primary:Music/a/b.lrc", the id the system file picker uses. Null for other paths. */
+    fun lrcDocumentId(path: String): String? {
+        val m = Regex("""^/storage/(emulated/\d+|[^/]+)/(.+)$""").find(path) ?: return null
+        val volume = m.groupValues[1].let { if (it.startsWith("emulated/")) "primary" else it }
+        val rel = m.groupValues[2]
+        val dot = rel.lastIndexOf('.')
+        if (dot <= rel.lastIndexOf('/')) return null
+        return "$volume:" + rel.substring(0, dot) + ".lrc"
+    }
+
+    /** Android 11+: reads the .lrc through the music folder the user picked in Settings. */
+    private fun readFromFolder(ctx: Context, song: Song): String? = runCatching {
+        val tree = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString(FOLDER_KEY, null) ?: return null
+        val treeUri = android.net.Uri.parse(tree)
+        val root = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+        val id = lrcDocumentId(song.path) ?: return null
+        if (!id.startsWith(if (root.endsWith(":")) root else "$root/")) return null
+        ctx.contentResolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, id))?.use { it.readBytes().decodeToString() }
+    }.getOrNull()
 
     fun parse(text: String): Lyrics? {
         val lines = ArrayList<LyricLine>()

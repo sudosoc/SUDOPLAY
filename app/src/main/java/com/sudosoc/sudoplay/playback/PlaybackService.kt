@@ -61,7 +61,7 @@ class PlaybackService : MediaSessionService() {
             if (f < 1f) handler.postDelayed(this, 200)
         }
     }
-    private fun baseVolume(): Float = lastFx?.let { if (it.enabled) 10f.pow(it.preamp / 200f).coerceIn(0f, 1f) else 1f } ?: 1f
+    private fun baseVolume(): Float = lastFx?.let { if (it.enabled && it.preOn) 10f.pow(it.preamp / 200f).coerceIn(0f, 1f) else 1f } ?: 1f
     private fun applyVolume() { exo.volume = (baseVolume() * sleepMul * xfMul).coerceIn(0f, 1f) }
 
     /** Runs while playing: crossfade volume dips around song boundaries + the per-song loudness gain. */
@@ -147,6 +147,13 @@ class PlaybackService : MediaSessionService() {
             }
         })
         attachEffects(player.audioSessionId)
+        // the service owns the saved sound: it is applied even when playback starts from a widget or headset, with the app closed
+        getSharedPreferences("sudoplay", MODE_PRIVATE).let { p ->
+            applyFx(FxState.load(p))
+            exo.skipSilenceEnabled = p.getBoolean("p_skip_silence", false)
+            xfSecs = p.getInt("p_xfade", 0)
+            rgOn = p.getBoolean("p_rg", true)
+        }
         val open = Intent(this, com.sudosoc.sudoplay.MainActivity::class.java)
             .setAction(com.sudosoc.sudoplay.MainActivity.ACTION_OPEN_PLAYER)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -179,11 +186,11 @@ class PlaybackService : MediaSessionService() {
         val on = st.enabled
         eq?.let { e ->
             runCatching {
-                e.enabled = on
+                e.enabled = on && st.devOn
                 for (i in 0 until minOf(st.levels.size, e.numberOfBands.toInt())) e.setBandLevel(i.toShort(), st.levels[i].toShort())
             }
         }
-        bass?.let { runCatching { if (it.strengthSupported) it.setStrength(st.bass.toShort()); it.enabled = on && st.bass > 0 } }
+        bass?.let { runCatching { if (it.strengthSupported) it.setStrength(st.bass.toShort()); it.enabled = on && st.bassOn && st.bass > 0 } }
         virt?.let {
             runCatching {
                 if (st.virtOn) it.forceVirtualizationMode(when (st.virtMode) { 1 -> Virtualizer.VIRTUALIZATION_MODE_BINAURAL; 2 -> Virtualizer.VIRTUALIZATION_MODE_TRANSAURAL; else -> Virtualizer.VIRTUALIZATION_MODE_AUTO })
@@ -191,7 +198,7 @@ class PlaybackService : MediaSessionService() {
                 it.enabled = on && st.virtOn && st.virt > 0
             }
         }
-        loud?.let { runCatching { it.setTargetGain(st.loud); it.enabled = on && st.loud > 0 } }
+        loud?.let { runCatching { it.setTargetGain(st.loud); it.enabled = on && st.loudOn && st.loud > 0 } }
         // preamp: attenuate before the effects so boosted EQ doesn't clip
         applyVolume()
         FxBus.set(st)
@@ -217,6 +224,8 @@ class PlaybackService : MediaSessionService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            // headsets, the car and the system may control playback; the sound engine and timers are for this app only
+            if (controller.packageName != packageName) return super.onConnect(session, controller)
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_INFO, Bundle.EMPTY))
@@ -234,6 +243,7 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (controller.packageName != packageName) return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
             when (customCommand.customAction) {
                 CMD_SLEEP -> {
                     val minutes = args.getInt(KEY_MIN, 0)

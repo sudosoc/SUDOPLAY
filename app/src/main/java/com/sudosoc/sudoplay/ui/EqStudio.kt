@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.EqPresets
 import com.sudosoc.sudoplay.data.FxScenes
+import com.sudosoc.sudoplay.data.FxSection
+import com.sudosoc.sudoplay.data.FxSections
 import com.sudosoc.sudoplay.data.FxState
 import com.sudosoc.sudoplay.playback.FxBus
 import androidx.compose.ui.graphics.Color
@@ -51,7 +53,7 @@ private fun sliderColors(): SliderColors {
     return SliderDefaults.colors(thumbColor = t.primary, activeTrackColor = t.primary, inactiveTrackColor = t.text.copy(alpha = 0.2f))
 }
 
-private val STUDIO_TABS = listOf("EQ", "Sound", "Space", "Dynamics", "Output")
+private val STUDIO_TABS = listOf("Scenes", "EQ", "Tone", "Space", "Dynamics", "Output")
 
 /** Full-screen sound studio. The graph on top is always the live view; the tabs below hold every control, grouped by what they do. */
 @Composable
@@ -59,7 +61,7 @@ fun EqStudio(vm: PlayerViewModel, onClose: () -> Unit) {
     val t = LocalSudo.current
     val fx = vm.fx
     var saving by remember { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(1) }
     var sel by rememberSaveable { mutableIntStateOf(5) }
     BackHandler(onBack = onClose)
 
@@ -83,142 +85,187 @@ fun EqStudio(vm: PlayerViewModel, onClose: () -> Unit) {
                 }
 
                 when (tab) {
-                    0 -> EqTab(vm, sel) { sel = it }
-                    1 -> SoundTab(vm) { saving = true }
-                    2 -> SpaceTab(vm)
-                    3 -> DynamicsTab(vm)
+                    0 -> ScenesTab(vm) { saving = true }
+                    1 -> EqTab(vm, sel) { sel = it }
+                    2 -> ToneTab(vm)
+                    3 -> SpaceTab(vm)
+                    4 -> DynamicsTab(vm)
                     else -> OutputTab(vm)
                 }
+                Hint("Your sound stays exactly like this for every song until you change it.")
             }
         }
     }
     if (saving) NameDialog("Save scene", { saving = false }, confirm = "Save") { vm.saveScene(it); saving = false }
 }
 
-// ---------------------------------------------------------------------------------------------- tabs
+// ---------------------------------------------------------------------------------------------- sections
+/** A section of the sound engine: its own switch, ready presets, the user's presets and a Save button, then the controls. */
 @Composable
-private fun EqTab(vm: PlayerViewModel, sel: Int, onSel: (Int) -> Unit) {
+private fun SectionCard(
+    vm: PlayerViewModel, section: FxSection, title: String, icon: ImageVector, hint: String? = null,
+    builtIn: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) {
+    var saving by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     val fx = vm.fx
-    var showDevice by remember { mutableStateOf(false) }
-    FxCard("Parametric EQ", I.Tune, fx.pOn, { on -> vm.fxEdit { it.copy(pOn = on, preset = "") } },
-        "10 bands you can place anywhere. Drag a dot on the graph: sideways = frequency, up / down = boost or cut. Double-tap a dot to flatten it.") {
-        Label("Presets")
+    val mine = vm.sectionPresets[section].orEmpty()
+    FxCard(title, icon, section.isOn(fx), { on -> vm.toggleSection(section, on) }, hint) {
+        Label("Ready presets")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ParamPresets.all.forEach { p -> Pill(p.name, false) { vm.fxEdit { st -> p.apply(st) } } }
-        }
-        Hint("Tap a preset to load it, then fine-tune the bands below.")
-        BandEditor(vm, sel, onSel)
-        val boost = Biquad.peakBoostDb(fx)
-        SubToggle("Auto headroom", fx.pAuto, "Lowers the volume by the biggest boost (now ${"%.1f".format(boost)} dB) so boosting never distorts. Turn off for max loudness.") { on -> vm.fxEdit { it.copy(pAuto = on) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Flatten all bands", false) { vm.fxEdit { it.copy(pg = FxState.DEFAULT_PG, pt = FxState.DEFAULT_PT, pf = FxState.DEFAULT_PF, pq = FxState.DEFAULT_PQ, pe = FxState.DEFAULT_PE, preset = "") } }
-        }
-    }
-    FxCard("Device graphic EQ", I.Tune, null, {}, "The phone's own built-in equalizer, a few fixed bands. It runs together with the parametric EQ — leave it flat if you use the parametric one.") {
-        Pill(if (showDevice) "Hide" else "Show device EQ", showDevice) { showDevice = !showDevice }
-        if (showDevice) {
-            Spectrum(vm)
-            Label("Curves")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EqPresets.curves.keys.forEach { n -> Pill(n, fx.preset == n) { vm.applyCurve(n) } }
+            if (builtIn != null) builtIn()
+            else FxSections.builtIn(section).forEach { p ->
+                val st = p.patch(fx)
+                Pill(p.name, section.matches(fx, st)) { vm.applySection(section, st) }
             }
+        }
+        Label("My presets")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            mine.forEach { (n, st) -> Pill("★ $n", section.matches(fx, st), onLong = { menuFor = n }) { vm.applySection(section, st) } }
+            Pill("+ Save current", false) { saving = true }
+        }
+        if (mine.isNotEmpty()) Hint("Long-press one of yours to update or delete it.")
+        content()
+    }
+    if (saving) NameDialog("Save preset", { saving = false }, confirm = "Save") { vm.saveSectionPreset(section, it); saving = false }
+    menuFor?.let { n ->
+        SudoSheet({ menuFor = null }, title = n) { close ->
+            SheetAction(I.Edit, "Update with current values") { vm.saveSectionPreset(section, n); close() }
+            SheetAction(I.Delete, "Delete preset", danger = true) { vm.deleteSectionPreset(section, n); close() }
         }
     }
 }
 
+/** One slider that edits the sound live and switches its section on. */
 @Composable
-private fun SoundTab(vm: PlayerViewModel, onSave: () -> Unit) {
+private fun SectionSlider(vm: PlayerViewModel, section: FxSection, label: String, shown: String, value: Int, range: ClosedFloatingPointRange<Float>, hint: String, set: (FxState, Int) -> FxState) {
+    FxSlider(label, shown, value.toFloat(), range, hint, { v -> vm.fxEdit(false) { section.switch(set(it, v.toInt()), true) } }) { vm.fxSave() }
+}
+
+// ---------------------------------------------------------------------------------------------- tabs
+@Composable
+private fun ScenesTab(vm: PlayerViewModel, onSave: () -> Unit) {
     val fx = vm.fx
-    Label("Scenes")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FxScenes.builtIn.forEach { sc -> Pill(sc.name, fx.preset == sc.name) { vm.applyScene(sc) } }
-        vm.userScenes.forEach { (n, st) ->
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                Pill("★ $n", fx.preset == n, onLong = { menu = true }) { vm.applyUserScene(n, st) }
-                if (menu) SudoSheet({ menu = false }, title = n) { close -> SheetAction(I.Delete, "Delete scene", danger = true) { vm.deleteScene(n); close() } }
-            }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    FxCard("Scenes", I.Album, null, {}, "A scene sets the whole sound at once (every section). To change only one part, use the presets inside its own tab.") {
+        Label("Ready scenes")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FxScenes.builtIn.forEach { sc -> Pill(sc.name, fx.preset == sc.name) { vm.applyScene(sc) } }
         }
-        Pill("+ Save current", false, onClick = onSave)
+        Label("My scenes")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            vm.userScenes.forEach { (n, st) -> Pill("★ $n", fx.preset == n, onLong = { menuFor = n }) { vm.applyUserScene(n, st) } }
+            Pill("+ Save current", false, onClick = onSave)
+        }
+        if (vm.userScenes.isNotEmpty()) Hint("Long-press one of yours to update or delete it.")
     }
-    Hint("A scene is a whole sound setup (EQ + effects). Long-press one of yours to delete it.")
-    FxCard("Level", I.Tune, null, {}) {
-        FxSlider("Preamp (headroom)", "${fx.preamp / 10f} dB", fx.preamp.toFloat(), -120f..0f, "Turns everything down before the effects. Lower it if loud songs sound crunchy.", { v -> vm.fxEdit(false) { it.copy(preamp = v.toInt(), preset = "") } }) { vm.fxSave() }
-        FxSlider("Bass boost", "${fx.bass / 10}%", fx.bass.toFloat(), 0f..1000f, "Hardware bass enhancer. Adds weight to the low end.", { v -> vm.fxEdit(false) { it.copy(bass = v.toInt(), preset = "") } }) { vm.fxSave() }
-        FxSlider("Loudness", "${fx.loud / 10}%", fx.loud.toFloat(), 0f..1000f, "Makes quiet music sound fuller without touching the volume key.", { v -> vm.fxEdit(false) { it.copy(loud = v.toInt(), preset = "") } }) { vm.fxSave() }
+    menuFor?.let { n ->
+        SudoSheet({ menuFor = null }, title = n) { close ->
+            SheetAction(I.Edit, "Update with current values") { vm.saveScene(n); close() }
+            SheetAction(I.Delete, "Delete scene", danger = true) { vm.deleteScene(n); close() }
+        }
+    }
+    Pill("Reset everything", false) { vm.resetFx() }
+    Hint("Turns off every effect and flattens the EQ. Your saved presets and scenes are kept.")
+}
+
+@Composable
+private fun EqTab(vm: PlayerViewModel, sel: Int, onSel: (Int) -> Unit) {
+    val fx = vm.fx
+    var showBands by rememberSaveable { mutableStateOf(false) }
+    SectionCard(vm, FxSection.Param, "Parametric EQ", I.Tune,
+        "10 bands you can place anywhere. Drag a dot on the graph: sideways = frequency, up / down = boost or cut. Double-tap a dot to flatten it.",
+        builtIn = { ParamPresets.all.forEach { p -> val st = p.apply(fx); Pill(p.name, FxSection.Param.matches(fx, st)) { vm.applySection(FxSection.Param, st) } } },
+    ) {
+        Pill(if (showBands) "Hide band controls" else "Edit bands", showBands) { showBands = !showBands }
+        if (showBands) BandEditor(vm, sel, onSel)
+        val boost = Biquad.peakBoostDb(fx)
+        SubToggle("Auto headroom", fx.pAuto, "Lowers the volume by the biggest boost (now ${"%.1f".format(boost)} dB) so boosting never distorts. Turn off for max loudness.") { on -> vm.fxEdit { it.copy(pAuto = on) } }
+        Pill("Flatten all bands", false) { vm.fxEdit { it.copy(pg = FxState.DEFAULT_PG, pt = FxState.DEFAULT_PT, pf = FxState.DEFAULT_PF, pq = FxState.DEFAULT_PQ, pe = FxState.DEFAULT_PE, preset = "") } }
+    }
+    SectionCard(vm, FxSection.Device, "Device graphic EQ", I.Tune,
+        "The phone's own built-in equalizer, a few fixed bands. It runs together with the parametric EQ — keep one of them flat or off.",
+        builtIn = {
+            if (vm.eqBands == 0) Hint("This phone has no built-in equalizer.")
+            else EqPresets.curves.keys.forEach { n ->
+                Pill(n, fx.devOn && fx.levels == EqPresets.levels(n, vm.eqBands, vm.eqMax)) { vm.applyCurve(n) }
+            }
+        },
+    ) { if (vm.eqBands > 0) Spectrum(vm) }
+}
+
+@Composable
+private fun ToneTab(vm: PlayerViewModel) {
+    val fx = vm.fx
+    SectionCard(vm, FxSection.Preamp, "Preamp (headroom)", I.Tune, "Turns everything down before the effects. Lower it if loud songs sound crunchy.") {
+        SectionSlider(vm, FxSection.Preamp, "Level", "${fx.preamp / 10f} dB", fx.preamp, -120f..0f, "0 dB leaves the volume as it is.") { s, v -> s.copy(preamp = v) }
+    }
+    SectionCard(vm, FxSection.Bass, "Bass boost", I.Tune, "Hardware bass enhancer. Adds weight to the low end.") {
+        SectionSlider(vm, FxSection.Bass, "Strength", "${fx.bass / 10}%", fx.bass, 0f..1000f, "0% = no change.") { s, v -> s.copy(bass = v) }
+    }
+    SectionCard(vm, FxSection.Loud, "Loudness", I.Tune, "Makes quiet music sound fuller without touching the volume key.") {
+        SectionSlider(vm, FxSection.Loud, "Boost", "${fx.loud / 10}%", fx.loud, 0f..1000f, "0% = no change.") { s, v -> s.copy(loud = v) }
     }
     FxCard("Pitch", I.Tune, null, {}) {
         val semi = vm.settings.pitchSemi.value
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(-4, -2, -1, 0, 1, 2, 4).forEach { v -> Pill(if (v == 0) "Original" else if (v > 0) "+$v" else "$v", semi == v) { vm.changePitch(v) } }
+        }
         FxSlider("Key shift", (if (semi > 0) "+" else "") + "$semi semitones", semi.toFloat(), -6f..6f, "Raises or lowers the key without changing the speed.", { v -> vm.changePitch(v.toInt()) }) {}
-        Pill("Reset pitch", semi == 0) { vm.changePitch(0) }
     }
 }
 
 @Composable
 private fun SpaceTab(vm: PlayerViewModel) {
     val fx = vm.fx
-    FxCard("Surround & width", I.Explore, fx.virtOn, { on -> vm.fxEdit { it.copy(virtOn = on, preset = "") } }, "Widens the sound around you. Best on headphones.") {
-        FxSlider("Virtual surround", "${fx.virt / 10}%", fx.virt.toFloat(), 0f..1000f, "How strong the surround effect is.", { v -> vm.fxEdit(false) { it.copy(virt = v.toInt(), virtOn = true, preset = "") } }) { vm.fxSave() }
+    SectionCard(vm, FxSection.Surround, "Virtual surround", I.Explore, "Widens the sound around you. Best on headphones. Not every phone supports it.") {
+        SectionSlider(vm, FxSection.Surround, "Strength", "${fx.virt / 10}%", fx.virt, 0f..1000f, "How strong the surround effect is.") { s, v -> s.copy(virt = v) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Auto", "Headphones", "Speakers").forEachIndexed { i, n -> Pill(n, fx.virtMode == i) { vm.fxEdit { it.copy(virtMode = i, virtOn = true, preset = "") } } }
+            listOf("Auto", "Headphones", "Speakers").forEachIndexed { i, n -> Pill(n, fx.virtMode == i) { vm.fxEdit { FxSection.Surround.switch(it.copy(virtMode = i), true) } } }
         }
         Hint("Auto picks the right mode for what is connected.")
-        SubToggle("Stereo width", fx.widthOn, "Make the left and right channels wider or narrower.") { on -> vm.fxEdit { it.copy(widthOn = on, preset = "") } }
-        FxSlider("Width", "${fx.width}%", fx.width.toFloat(), 0f..200f, "0% = mono, 100% = original, 200% = extra wide.", { v -> vm.fxEdit(false) { it.copy(width = v.toInt(), widthOn = true, preset = "") } }) { vm.fxSave() }
-        Pill("Mono", fx.widthOn && fx.width == 0) {
-            if (fx.widthOn && fx.width == 0) vm.fxEdit { it.copy(widthOn = false, width = 100, preset = "") }
-            else vm.fxEdit { it.copy(widthOn = true, width = 0, preset = "") }
-        }
     }
-    FxCard("Reverb", I.Album, fx.reverbOn, { on -> vm.fxEdit { it.copy(reverbOn = on, preset = "") } }, "Adds the sense of a room around the music.") {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Room", false) { vm.fxEdit { it.copy(reverbOn = true, room = 35, damp = 55, reverbMix = 20, preset = "") } }
-            Pill("Studio", false) { vm.fxEdit { it.copy(reverbOn = true, room = 50, damp = 40, reverbMix = 24, preset = "") } }
-            Pill("Hall", false) { vm.fxEdit { it.copy(reverbOn = true, room = 75, damp = 40, reverbMix = 32, preset = "") } }
-            Pill("Cathedral", false) { vm.fxEdit { it.copy(reverbOn = true, room = 95, damp = 25, reverbMix = 50, preset = "") } }
-        }
-        FxSlider("Room size", "${fx.room}%", fx.room.toFloat(), 0f..100f, "Bigger = longer tail.", { v -> vm.fxEdit(false) { it.copy(room = v.toInt(), reverbOn = true, preset = "") } }) { vm.fxSave() }
-        FxSlider("Damping", "${fx.damp}%", fx.damp.toFloat(), 0f..100f, "Higher = softer, darker echoes (like a carpeted room).", { v -> vm.fxEdit(false) { it.copy(damp = v.toInt(), reverbOn = true, preset = "") } }) { vm.fxSave() }
-        FxSlider("Mix", "${fx.reverbMix}%", fx.reverbMix.toFloat(), 0f..100f, "How much of the room you hear against the dry sound.", { v -> vm.fxEdit(false) { it.copy(reverbMix = v.toInt(), reverbOn = true, preset = "") } }) { vm.fxSave() }
+    SectionCard(vm, FxSection.Width, "Stereo width", I.Explore, "Makes the left and right channels wider or narrower.") {
+        SectionSlider(vm, FxSection.Width, "Width", "${fx.width}%", fx.width, 0f..200f, "0% = mono, 100% = original, 200% = extra wide.") { s, v -> s.copy(width = v) }
     }
-    FxCard("Echo", I.Repeat, fx.echoOn, { on -> vm.fxEdit { it.copy(echoOn = on, preset = "") } }, "Repeats the sound after a short delay.") {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Slapback", false) { vm.fxEdit { it.copy(echoOn = true, echoMs = 110, echoFb = 15, echoMix = 28, preset = "") } }
-            Pill("Delay", false) { vm.fxEdit { it.copy(echoOn = true, echoMs = 320, echoFb = 35, echoMix = 30, preset = "") } }
-            Pill("Long", false) { vm.fxEdit { it.copy(echoOn = true, echoMs = 600, echoFb = 50, echoMix = 35, preset = "") } }
-            Pill("Space", false) { vm.fxEdit { it.copy(echoOn = true, echoMs = 850, echoFb = 62, echoMix = 40, preset = "") } }
-        }
-        FxSlider("Delay", "${fx.echoMs} ms", fx.echoMs.toFloat(), 40f..1000f, "Time between the sound and its repeat.", { v -> vm.fxEdit(false) { it.copy(echoMs = v.toInt(), echoOn = true, preset = "") } }) { vm.fxSave() }
-        FxSlider("Feedback", "${fx.echoFb}%", fx.echoFb.toFloat(), 0f..85f, "How many times it repeats before fading.", { v -> vm.fxEdit(false) { it.copy(echoFb = v.toInt(), echoOn = true, preset = "") } }) { vm.fxSave() }
-        FxSlider("Mix", "${fx.echoMix}%", fx.echoMix.toFloat(), 0f..100f, "Volume of the repeats.", { v -> vm.fxEdit(false) { it.copy(echoMix = v.toInt(), echoOn = true, preset = "") } }) { vm.fxSave() }
+    SectionCard(vm, FxSection.Reverb, "Reverb", I.Album, "Adds the sense of a room around the music.") {
+        SectionSlider(vm, FxSection.Reverb, "Room size", "${fx.room}%", fx.room, 0f..100f, "Bigger = longer tail.") { s, v -> s.copy(room = v) }
+        SectionSlider(vm, FxSection.Reverb, "Damping", "${fx.damp}%", fx.damp, 0f..100f, "Higher = softer, darker echoes (like a carpeted room).") { s, v -> s.copy(damp = v) }
+        SectionSlider(vm, FxSection.Reverb, "Mix", "${fx.reverbMix}%", fx.reverbMix, 0f..100f, "How much of the room you hear against the dry sound.") { s, v -> s.copy(reverbMix = v) }
+    }
+    SectionCard(vm, FxSection.Echo, "Echo", I.Repeat, "Repeats the sound after a short delay.") {
+        SectionSlider(vm, FxSection.Echo, "Delay", "${fx.echoMs} ms", fx.echoMs, 40f..1000f, "Time between the sound and its repeat.") { s, v -> s.copy(echoMs = v) }
+        SectionSlider(vm, FxSection.Echo, "Feedback", "${fx.echoFb}%", fx.echoFb, 0f..85f, "How many times it repeats before fading.") { s, v -> s.copy(echoFb = v) }
+        SectionSlider(vm, FxSection.Echo, "Mix", "${fx.echoMix}%", fx.echoMix, 0f..100f, "Volume of the repeats.") { s, v -> s.copy(echoMix = v) }
     }
 }
 
 @Composable
 private fun DynamicsTab(vm: PlayerViewModel) {
     val fx = vm.fx
-    FxCard("Night mode", I.Tune, fx.compOn, { on -> vm.fxEdit { it.copy(compOn = on, preset = "") } }, "A compressor: quiets explosions and lifts whispers, so you can listen low without missing words.") {
-        FxSlider("Squash loud parts", "${fx.compAmt}%", fx.compAmt.toFloat(), 0f..100f, "Higher = flatter volume, less dynamic.", { v -> vm.fxEdit(false) { it.copy(compAmt = v.toInt(), compOn = true, preset = "") } }) { vm.fxSave() }
+    SectionCard(vm, FxSection.Comp, "Night mode", I.Tune, "A compressor: quiets explosions and lifts whispers, so you can listen low without missing words.") {
+        SectionSlider(vm, FxSection.Comp, "Squash loud parts", "${fx.compAmt}%", fx.compAmt, 0f..100f, "Higher = flatter volume, less dynamic.") { s, v -> s.copy(compAmt = v) }
     }
     FxCard("Songs & loudness", I.Tune, null, {}) {
         val xf = vm.settings.crossfade.value
-        FxSlider("Fade between songs", if (xf == 0) "Off" else "$xf s", xf.toFloat(), 0f..12f, "Overlaps the end of one song with the start of the next.", { v -> vm.settings.crossfade.set(v.toInt()) }) { vm.applyMisc() }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 2, 4, 6, 8, 12).forEach { v -> Pill(if (v == 0) "Off" else "$v s", xf == v) { vm.settings.crossfade.set(v); vm.applyMisc() } }
+        }
+        FxSlider("Fade between songs", if (xf == 0) "Off" else "$xf s", xf.toFloat(), 0f..12f, "Fades out the end of one song and fades in the next.", { v -> vm.settings.crossfade.set(v.toInt()) }) { vm.applyMisc() }
         SubToggle("Even out loudness (ReplayGain)", vm.settings.replayGain.value, "Brings every song to a similar volume, so you stop reaching for the volume key.") { on -> vm.settings.replayGain.set(on); vm.applyMisc() }
     }
-    FxCard("Output protection", I.Tune, null, {}) {
-        SubToggle("Soft limiter", fx.limiter, "Rounds off peaks that would otherwise crackle. Leave on unless you want the raw signal.") { on -> vm.fxEdit { it.copy(limiter = on) } }
-    }
+    FxCard("Soft limiter", I.Tune, fx.limiter, { on -> vm.fxEdit { it.copy(limiter = on) } }, "Rounds off peaks that would otherwise crackle. Leave on unless you want the raw signal.") {}
 }
 
 @Composable
 private fun OutputTab(vm: PlayerViewModel) {
     val fx = vm.fx
-    FxCard("Balance & channels", I.Tune, null, {}) {
-        FxSlider("Balance", when { fx.balance < 0 -> "L ${-fx.balance}%"; fx.balance > 0 -> "R ${fx.balance}%"; else -> "Center" }, fx.balance.toFloat(), -100f..100f, "Shift the sound toward one ear. Useful if one side is weaker.", { v -> vm.fxEdit(false) { it.copy(balance = v.toInt(), preset = "") } }) { vm.fxSave() }
-        SubToggle("Swap left / right", fx.swapCh, "Flips the two channels.") { on -> vm.fxEdit { it.copy(swapCh = on, preset = "") } }
+    SectionCard(vm, FxSection.Balance, "Balance & channels", I.Tune) {
+        SectionSlider(vm, FxSection.Balance, "Balance", when { fx.balance < 0 -> "L ${-fx.balance}%"; fx.balance > 0 -> "R ${fx.balance}%"; else -> "Center" }, fx.balance, -100f..100f, "Shift the sound toward one ear. Useful if one side is weaker.") { s, v -> s.copy(balance = v) }
+        SubToggle("Swap left / right", fx.swapCh, "Flips the two channels.") { on -> vm.fxEdit { FxSection.Balance.switch(it.copy(swapCh = on), true) } }
     }
-    Pill("Reset everything", false) { vm.resetFx() }
-    Hint("Turns off every effect and flattens the EQ. Your saved scenes are kept.")
+    FxCard("One sound per output", I.Tune, vm.settings.deviceEq.value, { vm.settings.deviceEq.set(it) },
+        "Off: one sound everywhere. On: the speaker and each headphones remember their own sound (now: ${vm.outputName}).") {}
 }
 
 // ---------------------------------------------------------------------------------------------- parametric graph

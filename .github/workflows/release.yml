@@ -26,7 +26,7 @@ jobs:
       - if: steps.v.outputs.new == 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - if: steps.v.outputs.new == 'true'
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk "SUDOPLAY-${{ steps.v.outputs.ver }}.apk"
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon && cp app/build/outputs/apk/debug/app-debug.apk "SUDOPLAY-${{ steps.v.outputs.ver }}.apk"
       - if: steps.v.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:

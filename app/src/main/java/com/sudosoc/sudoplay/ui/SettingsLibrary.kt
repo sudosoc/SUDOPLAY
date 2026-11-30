@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.CoverStore
+import com.sudosoc.sudoplay.data.LyricsLoader
 
 // ---------------------------------------------------------------- extras
 @Composable
@@ -100,12 +101,15 @@ internal fun ExtrasPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBack: (
         }
 
         SectionLabel("Lyrics")
-        val canLrc = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
-        NavRow(I.Lyrics, "Lyrics from .lrc files", if (canLrc) "Enabled" else "Tap to allow all-files access") {
-            if (!canLrc) ctx.startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-            )
+        val prefs = remember { ctx.getSharedPreferences("sudoplay", android.content.Context.MODE_PRIVATE) }
+        var lrcTree by remember { mutableStateOf(prefs.getString(LyricsLoader.FOLDER_KEY, null)) }
+        val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                prefs.edit().putString(LyricsLoader.FOLDER_KEY, uri.toString()).apply(); lrcTree = uri.toString()
+            }
         }
+        if (Build.VERSION.SDK_INT >= 30) NavRow(I.Lyrics, "Lyrics from .lrc files", if (lrcTree == null) "Tap to choose your music folder" else "Folder chosen • tap to change") { pickFolder.launch(null) }
 
         HintLine("Downloading missing lyrics and the network log are under Online & privacy.")
 

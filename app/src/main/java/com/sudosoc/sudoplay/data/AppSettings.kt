@@ -78,7 +78,7 @@ class AppSettings(prefs: SharedPreferences) {
     val lectureMode = BoolSetting(prefs, "lec_on", true)
     val lectureMinutes = IntSetting(prefs, "lec_min", 10)
     // Smart output
-    val deviceEq = BoolSetting(prefs, "dev_eq", true)
+    val deviceEq = BoolSetting(prefs, "dev_eq_v2", false)   // opt-in: by default one sound stays until you change it
     val resumeOnConnect = BoolSetting(prefs, "dev_resume", false)
 
     val clipCredit = StringSetting(prefs, "clip_credit", "")

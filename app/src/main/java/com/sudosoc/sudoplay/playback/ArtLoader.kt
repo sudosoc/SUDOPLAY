@@ -18,7 +18,13 @@ object ArtLoader {
     }
     private val missing = HashSet<String>()
 
+    /** Network covers that failed, and when: tried again after a minute or as soon as the connection returns. */
+    private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val RETRY_MS = 60_000L
+    fun retryFailed() = failedAt.clear()
+
     fun clearCache() {
+        failedAt.clear()
         cache.evictAll()
         synchronized(missing) { missing.clear() }
     }
@@ -28,17 +34,20 @@ object ArtLoader {
     private fun loadHttp(uri: Uri, size: Int): Bitmap? {
         val key = "$uri:$size"
         cache.get(key)?.let { return it }
-        synchronized(missing) { if (key in missing) return null }
+        failedAt[key]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return null }
+        val t0 = System.currentTimeMillis()
         val bmp = runCatching {
             netClient.newCall(okhttp3.Request.Builder().url(uri.toString()).build()).execute().use { r ->
                 val bytes = r.body?.bytes() ?: return@use null
+                com.sudosoc.sudoplay.online.Online.log("GET", uri.toString(), r.code, bytes.size.toLong(), System.currentTimeMillis() - t0)
+                if (!r.isSuccessful) return@use null
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                 var s = 1; while (o.outWidth / (s * 2) >= size && o.outHeight / (s * 2) >= size) s *= 2
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = s })
             }
         }.getOrNull()
-        if (bmp != null) cache.put(key, bmp) else synchronized(missing) { missing.add(key) }
+        if (bmp != null) { cache.put(key, bmp); failedAt.remove(key) } else failedAt[key] = System.currentTimeMillis()
         return bmp
     }
 

@@ -79,48 +79,72 @@ object Online {
     fun idFor(url: String): Long = (url.hashCode().toLong() shl 32 or (url.reversed().hashCode().toLong() and 0xFFFFFFFFL)) or Long.MIN_VALUE
 
     // ---------------- search ----------------
-    suspend fun search(kind: OnlineKind, query: String): List<OnlineItem> = withContext(Dispatchers.IO) {
+    /** One page of results; [next] fetches the page after it, or is null when there is nothing more. */
+    class Page(val items: List<OnlineItem>, val next: (suspend () -> Page)? = null)
+
+    suspend fun search(kind: OnlineKind, query: String): List<OnlineItem> = searchPage(kind, query).items
+
+    suspend fun searchPage(kind: OnlineKind, query: String): Page = withContext(Dispatchers.IO) {
+        // two results with the same address would be two list rows with the same key (which crashes the list)
         when (kind) {
-            OnlineKind.Radio -> radio(query)
-            OnlineKind.YouTube, OnlineKind.SoundCloud -> {
-                init()
-                val svc = if (kind == OnlineKind.YouTube) ServiceList.YouTube else ServiceList.SoundCloud
-                val filters = listOf(if (kind == OnlineKind.YouTube) "music_songs" else "tracks")
-                fun run(f: List<String>) = SearchInfo.getInfo(svc, svc.searchQHFactory.fromQuery(query, f, "")).relatedItems.filterIsInstance<StreamInfoItem>()
-                val found = runCatching { run(filters) }.getOrDefault(emptyList()).ifEmpty { run(if (kind == OnlineKind.YouTube) listOf("videos") else emptyList()) }
-                found.filter { it.duration != 0L || kind == OnlineKind.SoundCloud }.map {
-                    OnlineItem(kind, it.name ?: "", it.uploaderName ?: "", it.thumbnails.firstOrNull()?.url, it.duration, it.url)
+            OnlineKind.Radio -> Page(radio(query).distinctBy { it.key })
+            OnlineKind.YouTube, OnlineKind.SoundCloud -> extractorSearch(kind, query)
+            OnlineKind.Quran -> Page(Quran.search(appCtx, query).distinctBy { it.key })
+            OnlineKind.Archive -> archivePage(query, 1)
+            OnlineKind.Audius -> audiusPage(query, 0)
+            OnlineKind.Link -> Page(emptyList())
+        }
+    }
+
+    private fun extractorSearch(kind: OnlineKind, query: String): Page {
+        init()
+        val svc = if (kind == OnlineKind.YouTube) ServiceList.YouTube else ServiceList.SoundCloud
+        val handler = { f: List<String> -> svc.searchQHFactory.fromQuery(query, f, "") }
+        var used = handler(listOf(if (kind == OnlineKind.YouTube) "music_songs" else "tracks"))
+        var info = runCatching { SearchInfo.getInfo(svc, used) }.getOrNull()
+        if (info == null || info.relatedItems.none { it is StreamInfoItem }) {
+            used = handler(if (kind == OnlineKind.YouTube) listOf("videos") else emptyList())
+            info = SearchInfo.getInfo(svc, used)
+        }
+        fun convert(list: List<Any?>) = list.filterIsInstance<StreamInfoItem>().filter { it.duration != 0L || kind == OnlineKind.SoundCloud }.map {
+            OnlineItem(kind, it.name ?: "", it.uploaderName ?: "", it.thumbnails.firstOrNull()?.url, it.duration, it.url)
+        }.distinctBy { it.key }
+        fun after(page: org.schabi.newpipe.extractor.Page?): (suspend () -> Page)? = page?.let { p ->
+            suspend {
+                withContext(Dispatchers.IO) {
+                    val more = SearchInfo.getMoreItems(svc, used, p)
+                    Page(convert(more.items), after(more.nextPage))
                 }
             }
-            OnlineKind.Quran -> Quran.search(appCtx, query)
-            OnlineKind.Archive -> archiveSearch(query)
-            OnlineKind.Audius -> audiusSearch(query)
-            OnlineKind.Link -> emptyList()
         }
+        return Page(convert(info!!.relatedItems), after(info.nextPage))
     }
 
     /** Opens a collection item: a reciter (→ recitations), an archive.org item (→ its audio files). */
     suspend fun children(item: OnlineItem): List<OnlineItem> = withContext(Dispatchers.IO) {
         val key = item.collection ?: return@withContext emptyList()
-        when {
+        val list = when {
             key.startsWith("q:") -> Quran.children(appCtx, key)
             key.startsWith("a:") -> archiveFiles(key.removePrefix("a:"), item.title)
             else -> emptyList()
         }
+        list.distinctBy { it.key }
     }
 
     // ---------------- Audius (open music network: full-length tracks, no key) ----------------
-    private fun audiusSearch(q: String): List<OnlineItem> {
-        val body = getJson("https://api.audius.co/v1/tracks/search?query=${Uri.encode(q)}&app_name=SUDOPLAY&limit=20")
-        val a = org.json.JSONObject(body).optJSONArray("data") ?: return emptyList()
-        return (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optBoolean("is_streamable", true) }.map {
+    private fun audiusPage(q: String, offset: Int): Page {
+        val body = getJson("https://api.audius.co/v1/tracks/search?query=${Uri.encode(q)}&app_name=SUDOPLAY&limit=20&offset=$offset")
+        val a = org.json.JSONObject(body).optJSONArray("data") ?: return Page(emptyList())
+        val items = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optBoolean("is_streamable", true) }.map {
             val id = it.optString("id")
             OnlineItem(
                 OnlineKind.Audius, it.optString("title"), it.optJSONObject("user")?.optString("name").orEmpty(),
                 it.optJSONObject("artwork")?.optString("150x150")?.takeIf { u -> u.startsWith("http") }, it.optLong("duration"),
                 "https://api.audius.co/v1/tracks/$id/stream?app_name=SUDOPLAY",
             )
-        }
+        }.distinctBy { it.key }
+        val next: (suspend () -> Page)? = if (a.length() < 20 || offset >= 80) null else suspend { withContext(Dispatchers.IO) { audiusPage(q, offset + 20) } }
+        return Page(items, next)
     }
 
 
@@ -196,14 +220,16 @@ object Online {
         }
     }
 
-    private fun archiveSearch(q: String): List<OnlineItem> {
+    private fun archivePage(q: String, page: Int): Page {
         val term = Uri.encode("($q) AND mediatype:audio")
-        val body = getJson("https://archive.org/advancedsearch.php?q=$term&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=20&sort%5B%5D=downloads+desc&output=json")
+        val body = getJson("https://archive.org/advancedsearch.php?q=$term&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=20&page=$page&sort%5B%5D=downloads+desc&output=json")
         val docs = org.json.JSONObject(body).getJSONObject("response").getJSONArray("docs")
-        return (0 until docs.length()).map { docs.getJSONObject(it) }.map {
+        val items = (0 until docs.length()).map { docs.getJSONObject(it) }.map {
             val creator = it.opt("creator").let { c -> if (c is JSONArray) c.optString(0) else c?.toString().orEmpty() }
             OnlineItem(OnlineKind.Archive, it.optString("title").ifBlank { it.optString("identifier") }, creator, "https://archive.org/services/img/${it.optString("identifier")}", 0L, "", "a:" + it.optString("identifier"))
-        }
+        }.distinctBy { it.key }
+        val next: (suspend () -> Page)? = if (docs.length() < 20 || page >= 5) null else suspend { withContext(Dispatchers.IO) { archivePage(q, page + 1) } }
+        return Page(items, next)
     }
 
     private fun archiveFiles(id: String, parentTitle: String): List<OnlineItem> {

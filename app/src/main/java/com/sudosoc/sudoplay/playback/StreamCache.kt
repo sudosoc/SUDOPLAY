@@ -66,7 +66,10 @@ object StreamCache {
         override fun addTransferListener(l: TransferListener) { plain.addTransferListener(l); cached.addTransferListener(l) }
         override fun open(dataSpec: DataSpec): Long {
             active = if (dataSpec.key != null && dataSpec.uri.scheme?.startsWith("http") == true) cached else plain
-            return active!!.open(dataSpec)
+            val length = active!!.open(dataSpec)
+            // streaming shows up in the network log like every other request
+            if (dataSpec.uri.scheme?.startsWith("http") == true) com.sudosoc.sudoplay.online.Online.log("STREAM", dataSpec.uri.toString(), 200, length.coerceAtLeast(0), 0)
+            return length
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = active!!.read(buffer, offset, length)
         override fun getUri() = active?.uri
