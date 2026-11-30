@@ -34,8 +34,19 @@ class MainActivity : ComponentActivity() {
             "com.sudosoc.sudoplay.SHUFFLE_ALL" -> { vm.requestPlayer(); vm.whenReady { vm.shuffleAll() } }
             "com.sudosoc.sudoplay.RESUME" -> { vm.requestPlayer(); vm.whenReady { vm.resumeNow() } }
             "com.sudosoc.sudoplay.CAR" -> vm.carMode = true
+            // handed over by the small "open with" player
+            android.content.Intent.ACTION_VIEW -> fileOf(i)?.let { uri -> val at = i.getLongExtra(QuickPlayActivity.EXTRA_POSITION, 0); vm.whenConnected { vm.playExternal(uri, at) } }
+            QuickPlayActivity.ACTION_EDIT -> fileOf(i)?.let { uri -> vm.whenConnected { vm.editFile(uri, false) } }
+            QuickPlayActivity.ACTION_TONE -> fileOf(i)?.let { uri -> vm.whenConnected { vm.editFile(uri, true) } }
+            // "play … on SUDOPLAY" from the assistant
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                val query = i.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
+                vm.requestPlayer(); vm.whenReady { vm.playSearch(query) }
+            }
         }
     }
+
+    private fun fileOf(i: android.content.Intent) = i.data?.takeIf { it.scheme == "content" || it.scheme == "file" }
 
     private fun openAppSettings() {
         startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
@@ -49,7 +60,8 @@ class MainActivity : ComponentActivity() {
         com.sudosoc.sudoplay.data.NetState.start(this)
         com.sudosoc.sudoplay.data.TagWriter.recover(this)
         enableEdgeToEdge()
-        handleIntent(intent)
+        // a screen rotation or a return from the recent apps list must not repeat "shuffle all" and the like
+        if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleIntent(intent)
         setContent {
             var granted by remember { mutableStateOf(hasAudio()) }
             var asked by remember { mutableStateOf(false) }

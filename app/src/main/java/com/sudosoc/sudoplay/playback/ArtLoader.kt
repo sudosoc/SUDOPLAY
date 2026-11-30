@@ -8,6 +8,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.util.Size
 import com.sudosoc.sudoplay.data.CoverStore
 
@@ -21,7 +23,9 @@ object ArtLoader {
     /** Network covers that failed, and when: tried again after a minute or as soon as the connection returns. */
     private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val RETRY_MS = 60_000L
-    fun retryFailed() = failedAt.clear()
+    fun retryFailed() { if (failedAt.isNotEmpty()) { failedAt.clear(); epoch++ } }
+    /** Bumped when failed covers are worth another try, so rows on screen ask again. */
+    var epoch by androidx.compose.runtime.mutableIntStateOf(0); private set
 
     fun clearCache() {
         failedAt.clear()
@@ -53,7 +57,8 @@ object ArtLoader {
 
     fun load(ctx: Context, songUri: Uri, size: Int): Bitmap? {
         if (songUri.scheme == "http" || songUri.scheme == "https") return loadHttp(songUri, size)
-        val id = ContentUris.parseId(songUri)
+        // a file opened from another app has an address without a number
+        val id = runCatching { songUri.takeIf { it.authority == android.provider.MediaStore.AUTHORITY }?.let(ContentUris::parseId) }.getOrNull()?.takeIf { it >= 0 } ?: (-2L - (songUri.toString().hashCode().toLong() and 0xffffffffL))
         val key = "$id:$size"
         cache.get(key)?.let { return it }
         synchronized(missing) { if (key in missing) return null }

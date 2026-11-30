@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -20,6 +21,7 @@ fun toastText(ctx: Context, msg: String, long: Boolean = false) =
 fun SongSheet(vm: PlayerViewModel, song: Song, onSelect: () -> Unit, onDismiss: () -> Unit, forPlayer: Boolean = false, extra: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null) {
     val ctx = LocalContext.current
     val fav = vm.store.isFav(song.id)
+    val external = com.sudosoc.sudoplay.data.ExternalIds.matches(song.id)
     SudoSheet(
         onDismiss, title = song.title, subtitle = artistLabel(song.artist),
         header = { Artwork(song, Modifier.size(52.dp), 128, 12.dp) },
@@ -28,17 +30,23 @@ fun SongSheet(vm: PlayerViewModel, song: Song, onSelect: () -> Unit, onDismiss: 
             SheetAction(I.SkipNext, "Play next") { vm.playNext(song); toastText(ctx, "Plays next"); close() }
             SheetAction(I.QueueMusic, "Add to queue") { vm.addToQueue(song); toastText(ctx, "Added to queue"); close() }
         }
-        SheetAction(if (fav) I.Favorite else I.FavoriteBorder, if (fav) "Remove from favorites" else "Add to favorites", selected = fav) {
-            vm.store.toggleFav(song.id); toastText(ctx, if (fav) "Removed from favorites" else "Added to favorites"); close()
+        if (!external) {
+            SheetAction(if (fav) I.Favorite else I.FavoriteBorder, if (fav) "Remove from favorites" else "Add to favorites", selected = fav) {
+                vm.store.toggleFav(song.id); toastText(ctx, if (fav) "Removed from favorites" else "Added to favorites"); close()
+            }
+            SheetAction(I.PlaylistAdd, "Add to playlist…") { close(); vm.playlistTarget = song }
         }
-        SheetAction(I.PlaylistAdd, "Add to playlist…") { close(); vm.playlistTarget = song }
         if (song.online) SheetAction(I.Download, "Download") { vm.downloadSongs(listOf(song)); close() }
         if (!forPlayer) SheetAction(I.SelectAll, "Select") { close(); onSelect() }
-        if (!song.online) {
+        if (!song.online && !external) {
             SheetAction(I.Share, "Share") { shareSong(ctx, song); close() }
             SheetAction(I.Info, "Song info") { close(); vm.infoSong = song }
+            SheetAction(I.ContentCut, "Audio editor") { close(); vm.openEditor(song, false) }
+            SheetAction(I.Notifications, "Set as ringtone…") { close(); vm.openEditor(song, true) }
             SheetAction(I.Movie, "Make video clip") { close(); vm.clipSong = song }
             SheetAction(I.Search, "Find online") { vm.findOnline(song); close() }
+            SheetAction(I.Edit, "Edit details…") { close(); vm.editSong = song }
+            SheetAction(I.Delete, "Delete from phone", danger = true) { close(); vm.deleteAsk = listOf(song) }
         }
         extra?.invoke(this, close)
     }

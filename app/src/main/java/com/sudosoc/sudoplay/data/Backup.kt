@@ -24,8 +24,10 @@ object Backup {
         AsyncFile.flush()
         val pl = File(ctx.filesDir, "playlists.json").takeIf { it.exists() }?.readText() ?: "[]"
         // online songs inside playlists travel too (the "downloaded as" map does not: file ids differ on another phone)
-        val ol = runCatching { File(ctx.filesDir, "onlinelib.json").takeIf { it.exists() }?.readText()?.let { JSONObject(it).put("l", org.json.JSONArray()).toString() } }.getOrNull() ?: ""
-        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).toString()
+        val ol = runCatching { File(ctx.filesDir, "onlinelib.json").takeIf { it.exists() }?.readText() }.getOrNull() ?: ""
+        // what each song number means, so another phone can find the same files under its own numbers
+        val index = File(ctx.filesDir, SongIndex.FILE).takeIf { it.exists() }?.readText() ?: ""
+        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).put("songindex", index).toString()
     }
 
     /** Returns true when the file was a valid SUDOPLAY backup and has been applied (restart the app afterwards). */
@@ -52,7 +54,14 @@ object Backup {
         }
         AsyncFile.flush()
         File(ctx.filesDir, "playlists.json").writeText(playlists)
-        if (onlineLib.isNotBlank()) File(ctx.filesDir, "onlinelib.json").writeText(onlineLib)
+        val index = root.optString("songindex", "")
+        if (onlineLib.isNotBlank()) {
+            // without the index, "downloaded as" numbers from another phone mean nothing
+            val lib = if (index.isBlank()) JSONObject(onlineLib).put("l", org.json.JSONArray()).toString() else onlineLib
+            File(ctx.filesDir, "onlinelib.json").writeText(lib)
+        }
+        val indexFile = File(ctx.filesDir, SongIndex.FILE)
+        if (index.isBlank()) indexFile.delete() else indexFile.writeText(index)
         e.commit()
         true
     }.getOrDefault(false)

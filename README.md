@@ -2,7 +2,7 @@
 
 Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-band parametric EQ, live themes, and an online tab (Quran, YouTube, SoundCloud, Audius, archive.org, radio) with no account or API key.
 
-**Download:** grab the APK from the [Releases](../../releases) page and sideload it (debug-signed). A release is built automatically from `main` whenever `versionName` in `app/build.gradle.kts` is new.
+**Download:** grab the APK from the [Releases](../../releases) page and sideload it. A release is built automatically from `main` whenever `versionName` in `app/build.gradle.kts` is new.
 
 ---
 
@@ -50,6 +50,39 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 - Downloads on Android 8/9 go to the shared Music folder; retry looks the song up again; delete/rename asks Android for permission
 - "All files access" is no longer requested
 
+## v0.21.1
+- Tapping the Settings tab again goes back to the main settings page
+- Settings section titles are shown in Arabic
+
+## v0.21.0
+- "Open with SUDOPLAY" plays the file in a small window over the calling app (seek, speed, save to phone, edit, ringtone, share, open in the app)
+- Audio editor redesign: zoomable waveform with time marks, undo / redo, loop and "hear the ending", compare with the original
+- New editor tools: one-tap styles, remove a middle part, trim silence, normalize, vocal removal (stereo songs; quality varies), reverse, pitch that follows speed, M4A bit rate choice
+- Audio tools page: edit any audio or video file, extract the sound of a video, make ringtones, join songs with an optional crossfade, find duplicates
+- A newly made file can be shared or played at once; its length is checked before it is saved
+
+## v0.20.0
+- Audio editor: cut, speed, pitch, volume, fades, 10-band EQ, reverb, echo, stereo width and compressor; the result is written into an M4A or WAV file (new copy or in place of the original), so other players hear it too
+- Set as ringtone, notification or alarm from any part of a song. On dual-SIM phones a single line can be set directly on Android 17+; on older versions the tone is saved and chosen in the phone's sound settings
+- Library tab (songs, albums, artists, folders, playlists) with search and fast scroll; separate tabs can still be switched on
+- Drag to reorder playlists and the queue, add several songs to a playlist, undo queue removals
+- Open audio files from other apps; favorite button on the notification
+- Missing or damaged files are skipped with a message; same-named albums stay apart; rotation keeps the open page
+- Effects that depend on the phone's hardware (bass boost, virtualizer, loudness, device equalizer) apply to playback only and are not part of edited files
+
+## v0.19.0
+- Downloads: failed and unfinished items stay in the list (also after reopening offline) and can be retried; Android's background time limit pauses them cleanly
+- Playback resumes from a headset or car Play button after the app was closed; real two-player crossfade
+- Android Auto / media browser: songs, recently added and playlists, with voice search
+- Playlists, play counts and bookmarks follow songs after files move or after restoring a backup on another phone
+- Delete songs from the phone, edit title / artist / album, export a playlist as .m3u
+- Optional daily check for a new release
+- Smaller release build (R8) signed with a fixed key; tests, lint and an emulator smoke test in CI; weekly check that online sources still work
+
+**Upgrading from 0.18.0 or older:** the signing key changed, so export a backup, uninstall, install the new APK and restore. Later versions install over it.
+
+**Android Auto with a sideloaded APK:** enable *Unknown sources* in Android Auto's developer settings.
+
 ## Roadmap
 - v0.3.x: crossfade, ReplayGain, tag editor, lyrics for FLAC/M4A
 - v0.3: streaming without API keys — NewPipeExtractor (YouTube/SoundCloud), internet radio (radio-browser), direct URLs
@@ -57,7 +90,10 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 - More themes: just add an entry in `ui/Theme.kt`
 
 ## Build
-`./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
+`./gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`
+`./gradlew testDebugUnitTest lintDebug` runs the tests and lint; `connectedDebugAndroidTest` needs a phone or emulator.
+
+Signing: put the keystore path and password in `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`) or in `SIGNING_STORE_FILE` / `SIGNING_PASSWORD`; without them the debug key is used. For GitHub releases add the repository secrets `SIGNING_KEYSTORE_BASE64` and `SIGNING_PASSWORD`. Keep the keystore backed up: without it, updates cannot be installed over the app.
 
 ## v0.4
 

@@ -25,8 +25,15 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.LibraryResult
+import androidx.media3.common.MediaItem
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.SettableFuture
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.CommandButton
+import com.sudosoc.sudoplay.R
+import com.sudosoc.sudoplay.data.PlaylistStore
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -35,15 +42,30 @@ import com.sudosoc.sudoplay.data.FxState
 import java.util.concurrent.Callable
 import kotlin.math.pow
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private val car by lazy { CarLibrary(applicationContext) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Library reads happen off the main thread. */
+    private fun <T> background(block: suspend () -> T): ListenableFuture<T> {
+        val out = SettableFuture.create<T>()
+        scope.launch { try { out.set(block()) } catch (e: Throwable) { out.setException(e) } }
+        return out
+    }
     private val handler = Handler(Looper.getMainLooper())
     private var fading = false
     private var fadeStart = 0L
     private var fadeLen = 15_000L
     private var sleepMul = 1f
-    private var xfMul = 1f
+    private lateinit var crossfade: Crossfader
+    private val tailProcessor = FxProcessor(analyse = false)
     private var xfSecs = 0
     private var rgOn = true
     private val sleepRunnable = Runnable {
@@ -62,31 +84,35 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private fun baseVolume(): Float = lastFx?.let { if (it.enabled && it.preOn) 10f.pow(it.preamp / 200f).coerceIn(0f, 1f) else 1f } ?: 1f
-    private fun applyVolume() { exo.volume = (baseVolume() * sleepMul * xfMul).coerceIn(0f, 1f) }
+    private fun applyVolume() {
+        val v = baseVolume() * sleepMul
+        exo.volume = (v * crossfade.mainMul).coerceIn(0f, 1f)
+        crossfade.tailPlayer?.volume = (v * crossfade.tailMul).coerceIn(0f, 1f)
+    }
+    private fun gainFor(id: String): Float = if (rgOn) 10f.pow((FxBus.gains[id] ?: 0f) / 20f) else 1f
 
-    /** Runs while playing: crossfade volume dips around song boundaries + the per-song loudness gain. */
+    /** Runs while playing: the crossfade and the per-song loudness gain. */
     private fun kick() { handler.removeCallbacks(tick); handler.post(tick) }
     private val tick = object : Runnable {
         override fun run() {
             val p = exo
             val id = p.currentMediaItem?.mediaId
-            FxBus.targetGain = if (rgOn && id != null) 10f.pow((FxBus.gains[id] ?: 0f) / 20f) else 1f
-            var m = 1f
-            val len = xfSecs * 1000L
-            if (len > 0 && p.isPlaying) {
-                val dur = p.duration
-                val pos = p.currentPosition
-                if (dur != C.TIME_UNSET && dur > len * 3) {
-                    val hasNext = p.hasNextMediaItem() || p.repeatMode == Player.REPEAT_MODE_ALL
-                    val remain = dur - pos
-                    if (remain < len && hasNext && p.repeatMode != Player.REPEAT_MODE_ONE) m = minOf(m, remain.toFloat() / len)
-                    if (pos < len) m = minOf(m, pos.toFloat() / len)
-                }
+            FxBus.targetGain = if (id != null) gainFor(id) else 1f
+            val before = crossfade.mainMul
+            crossfade.tick(xfSecs * 1000L)
+            if (crossfade.mixing || before != crossfade.mainMul) applyVolume()
+            if (p.isPlaying || crossfade.mixing) {
+                if (System.currentTimeMillis() - savedAt > 5_000) saveQueue()
+                handler.removeCallbacks(this)       // a song change during this pass may already have queued one
+                handler.postDelayed(this, if (crossfade.mixing) 50 else 120)
             }
-            val curve = kotlin.math.sin(m.coerceIn(0f, 1f) * Math.PI.toFloat() / 2f)
-            if (kotlin.math.abs(curve - xfMul) > 0.004f) { xfMul = curve; if (!fading) applyVolume() }
-            if (p.isPlaying) handler.postDelayed(this, 120)
         }
+    }
+    private fun stopCrossfade() { crossfade.cancel(); applyVolume() }
+    private var savedAt = 0L
+    private fun saveQueue() {
+        savedAt = System.currentTimeMillis()
+        QueueStore.save(getSharedPreferences("sudoplay", MODE_PRIVATE), exo)
     }
     private fun startFade() { fading = true; fadeStart = System.currentTimeMillis(); handler.post(fadeStep) }
     private fun cancelSleep() {
@@ -106,42 +132,31 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val renderers = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf<AudioProcessor>(fxProcessor))
-                    .build()
-        }
-        val player = ExoPlayer.Builder(this, renderers)
-            // streams survive a Wi-Fi ⇄ mobile-data switch: retry a failed load up to 8 times with growing pauses (default is 3)
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(StreamCache.factory(this) { getSharedPreferences("sudoplay", MODE_PRIVATE).getInt("stream_cache_mb", 512) })
-                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)))
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+        val player = newPlayer(fxProcessor, handleFocus = true)
         exo = player
+        crossfade = Crossfader(player, { newPlayer(tailProcessor, handleFocus = false).also { it.audioSessionId = player.audioSessionId } }, ::gainFor, { tailProcessor.fixedGain = it })
         player.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) = attachEffects(audioSessionId)
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                crossfade.tailPlayer?.audioSessionId = audioSessionId
+                attachEffects(audioSessionId)
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 handler.removeCallbacks(tick)
-                if (isPlaying) kick() else { xfMul = 1f; applyVolume() }
+                if (isPlaying) kick() else applyVolume()
             }
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { kick() }
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { kick(); updateButtons() }
+            // a skip, a seek, a pause or a new queue ends a running crossfade (its own move to the next song is ignored)
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = stopCrossfade()
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) { if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) stopCrossfade() }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !crossfade.mixing) stopCrossfade() }
             override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_POSITION_DISCONTINUITY)) saveQueue()
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED)) {
                     com.sudosoc.sudoplay.widget.WidgetUpdater.publish(applicationContext, player)
                 }
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) stopCrossfade()
                 // the "end of song" sleep timer is one-shot
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) exo.pauseAtEndOfMediaItems = false
             }
@@ -158,10 +173,59 @@ class PlaybackService : MediaSessionService() {
             .setAction(com.sudosoc.sudoplay.MainActivity.ACTION_OPEN_PLAYER)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player)
+        session = MediaLibrarySession.Builder(this, player, Callback())
             .setSessionActivity(tap)
             .setBitmapLoader(SudoBitmapLoader(this))
-            .setCallback(Callback())
+            .build()
+        playlists.onChange = { handler.post { updateButtons() } }
+        updateButtons()
+    }
+
+    // ---- the favorite button on the notification, the lock screen and in the car ----
+    private val playlists by lazy { PlaylistStore.shared(applicationContext) }
+    private var shownButton: Pair<Boolean, Boolean>? = null
+
+    /** The song playing now, when it is one that can be a favorite from here (a file in the library). */
+    private fun favoriteTarget(): Long? = exo.currentMediaItem?.mediaId?.toLongOrNull()?.takeIf { it >= 0 }
+
+    private fun updateButtons() {
+        val s = session ?: return
+        val id = favoriteTarget()
+        val state = (id != null) to (id != null && playlists.isFav(id))
+        if (state == shownButton) return
+        shownButton = state
+        val buttons = if (!state.first) emptyList() else listOf(
+            CommandButton.Builder()
+                .setDisplayName(com.sudosoc.sudoplay.ui.Tr.t(if (state.second) "Remove from favorites" else "Add to favorites"))
+                .setIconResId(if (state.second) R.drawable.ic_n_fav else R.drawable.ic_n_fav_border)
+                .setSessionCommand(SessionCommand(CMD_FAV, Bundle.EMPTY))
+                .build()
+        )
+        s.setCustomLayout(ImmutableList.copyOf(buttons))
+    }
+
+    private fun newPlayer(processor: FxProcessor, handleFocus: Boolean): ExoPlayer {
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf<AudioProcessor>(processor))
+                    .build()
+        }
+        return ExoPlayer.Builder(this, renderers)
+            // streams survive a Wi-Fi ⇄ mobile-data switch: retry a failed load up to 8 times with growing pauses (default is 3)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(StreamCache.factory(this) { getSharedPreferences("sudoplay", MODE_PRIVATE).getInt("stream_cache_mb", 512) })
+                .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(8)))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                handleFocus,
+            )
+            .setHandleAudioBecomingNoisy(handleFocus)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
     }
 
@@ -204,7 +268,7 @@ class PlaybackService : MediaSessionService() {
         FxBus.set(st)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -214,19 +278,82 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         cancelSleep()
         releaseEffects()
+        playlists.onChange = null
+        scope.cancel()
+        crossfade.release()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()
     }
 
-    private inner class Callback : MediaSession.Callback {
+    private inner class Callback : MediaLibrarySession.Callback {
+        private fun <T : Any> denied(): ListenableFuture<LibraryResult<T>> =
+            Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
+        private fun allowed(c: MediaSession.ControllerInfo) = CarLibrary.trusted(c.packageName, packageName) || session?.isAutoCompanionController(c) == true ||
+            session?.isAutomotiveController(c) == true
+
+        override fun onGetLibraryRoot(s: MediaLibrarySession, c: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
+            if (!allowed(c)) denied() else Futures.immediateFuture(LibraryResult.ofItem(car.root(), params))
+
+        override fun onGetChildren(s: MediaLibrarySession, c: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            if (!allowed(c)) denied() else background {
+                val all = car.children(parentId)
+                val from = (page.toLong() * pageSize).coerceAtMost(all.size.toLong()).toInt()
+                LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, (from.toLong() + pageSize).coerceAtMost(all.size.toLong()).toInt())), params)
+            }
+
+        override fun onGetItem(s: MediaLibrarySession, c: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
+            if (!allowed(c)) denied() else background {
+                car.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_BAD_VALUE)
+            }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // the app sends complete items; the car and voice commands send only a name or a place in the tree
+            if (controller.packageName == packageName || mediaItems.all { it.localConfiguration != null })
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            if (!allowed(controller)) return Futures.immediateFailedFuture(SecurityException("not allowed"))
+            return background {
+                val first = mediaItems.firstOrNull()
+                val query = first?.requestMetadata?.searchQuery
+                val expanded = if (mediaItems.size == 1 && query == null) car.expand(first!!.mediaId) else null
+                when {
+                    expanded != null -> MediaSession.MediaItemsWithStartPosition(expanded.first, expanded.second, startPositionMs)
+                    query != null -> MediaSession.MediaItemsWithStartPosition(car.search(query).ifEmpty { car.search("") }, 0, C.TIME_UNSET)
+                    else -> MediaSession.MediaItemsWithStartPosition(mediaItems.mapNotNull { car.expand(it.mediaId)?.let { (l, i) -> l[i] } }, startIndex, startPositionMs)
+                }
+            }
+        }
+
+        override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
+            if (mediaItems.all { it.localConfiguration != null }) return Futures.immediateFuture(mediaItems)
+            if (!allowed(controller)) return Futures.immediateFailedFuture(SecurityException("not allowed"))
+            return background { mediaItems.mapNotNull { m -> m.takeIf { it.localConfiguration != null } ?: car.expand(m.mediaId)?.let { (l, i) -> l[i] } }.toMutableList() }
+        }
+
+        /** Play pressed on a headset or in the car after the app was closed: carry on with the last queue. */
+        override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            background {
+                val (items, index, position) = car.savedQueue() ?: throw UnsupportedOperationException("nothing to resume")
+                MediaSession.MediaItemsWithStartPosition(items, index, position)
+            }
+
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
             // headsets, the car and the system may control playback; the sound engine and timers are for this app only
-            if (controller.packageName != packageName) return super.onConnect(session, controller)
+            if (controller.packageName != packageName) {
+                val base = super.onConnect(session, controller)
+                if (!base.isAccepted) return base
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(base.availableSessionCommands.buildUpon().add(SessionCommand(CMD_FAV, Bundle.EMPTY)).build())
+                    .setAvailablePlayerCommands(base.availablePlayerCommands)
+                    .build()
+            }
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
                 .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_INFO, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_SET, Bundle.EMPTY))
@@ -243,6 +370,12 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            // the favorite button is on the system's notification and in the car; everything else is for this app only
+            if (customCommand.customAction == CMD_FAV && (controller.packageName == packageName || allowed(controller) || session.isMediaNotificationController(controller))) {
+                favoriteTarget()?.let { playlists.toggleFav(it) }
+                updateButtons()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             if (controller.packageName != packageName) return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
             when (customCommand.customAction) {
                 CMD_SLEEP -> {
@@ -293,6 +426,7 @@ class PlaybackService : MediaSessionService() {
         const val CMD_EQ_INFO = "sudoplay.eq.info"
         const val CMD_EQ_SET = "sudoplay.eq.set"
         const val CMD_MISC = "sudoplay.misc"
+        const val CMD_FAV = "sudoplay.favorite"
         const val KEY_XFADE = "xfade"
         const val KEY_RG = "rg"
         const val KEY_SKIP = "skip"

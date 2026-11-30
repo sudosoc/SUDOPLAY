@@ -31,3 +31,9 @@ enum class Smart(val title: String) {
     Unplayed("Never played"),
     Mix("Mix for you"),
 }
+
+/** Audio opened from another app that is not in the library. Such a file gets a number from its own range. */
+object ExternalIds {
+    fun of(uri: String): Long = Long.MIN_VALUE + (uri.hashCode().toLong() and 0xffffffffL)
+    fun matches(id: Long) = id ushr 32 == 0x80000000L
+}

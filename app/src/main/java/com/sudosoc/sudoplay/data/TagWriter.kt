@@ -17,17 +17,30 @@ object TagWriter {
     private const val MAX_BYTES = 80L * 1024 * 1024
 
     /** Rewrites the file behind [uri] with tags. Returns true when tags were written and the file still plays; otherwise the original is restored. */
-    fun write(ctx: Context, uri: Uri, mime: String?, tags: Tags): Boolean {
+    fun write(ctx: Context, uri: Uri, mime: String?, tags: Tags): Boolean = rewrite(ctx, uri) {
+        when {
+            looksMp3(it) -> tagMp3(it, tags)
+            looksMp4(it) -> tagM4a(it, tags)
+            else -> null
+        }
+    }
+
+    /** Changes only title, artist and album, keeping the cover, lyrics and every other tag the file has. False for formats this cannot edit. */
+    fun edit(ctx: Context, uri: Uri, title: String, artist: String, album: String): Boolean = rewrite(ctx, uri) {
+        when {
+            looksMp4(it) -> editM4a(it, title, artist, album)
+            looksMp3(it) -> editMp3(it, title, artist, album)
+            else -> null
+        }
+    }
+
+    private fun rewrite(ctx: Context, uri: Uri, change: (ByteArray) -> ByteArray?): Boolean {
         val cr = ctx.contentResolver
         // check the size before loading anything, so a huge file cannot exhaust the memory
         val size = runCatching { cr.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: return false
         if (size > MAX_BYTES || size > Runtime.getRuntime().maxMemory() / 6) return false
         val original = runCatching { cr.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return false
-        val tagged = when {
-            looksMp3(original) -> tagMp3(original, tags)
-            looksMp4(original) -> tagM4a(original, tags)
-            else -> null
-        } ?: return false
+        val tagged = runCatching { change(original) }.getOrNull() ?: return false
         // a copy of the original stays on disk until the new file is checked: if the app dies half way, recover() puts it back
         val backup = runCatching { saveBackup(ctx, uri, original) }.getOrNull() ?: return false
         return try {
@@ -105,6 +118,47 @@ object TagWriter {
         return out.toByteArray()
     }
 
+    /**
+     * ID3v2.3 / 2.4 with the three text frames replaced and all others copied as they are. A tag using features this does not
+     * understand (2.2, unsynchronisation, extended header) is refused rather than damaged. Null = leave the file alone.
+     */
+    fun editMp3(src: ByteArray, title: String, artist: String, album: String): ByteArray? {
+        val hasTag = src.size > 10 && src[0] == 'I'.code.toByte() && src[1] == 'D'.code.toByte() && src[2] == '3'.code.toByte()
+        val version = if (hasTag) src[3].toInt() else 3
+        var end = 0
+        val kept = ByteArrayOutputStream()
+        if (hasTag) {
+            if (version !in 3..4 || src[5].toInt() != 0) return null
+            fun safeInt(p: Int) = (src[p].toInt() shl 21) or (src[p + 1].toInt() shl 14) or (src[p + 2].toInt() shl 7) or src[p + 3].toInt()
+            end = 10 + safeInt(6)
+            if (end > src.size) return null
+            var p = 10
+            while (p + 10 <= end && src[p] != 0.toByte()) {
+                val id = String(src, p, 4, Charsets.ISO_8859_1)
+                val size = if (version == 4) safeInt(p + 4) else u32(src, p + 4)
+                if (size < 0 || p + 10 + size > end) return null
+                if (id != "TIT2" && id != "TPE1" && id != "TALB") kept.write(src, p, 10 + size)
+                p += 10 + size
+            }
+        }
+        val frames = ByteArrayOutputStream()
+        fun text(id: String, s: String) {
+            if (s.isBlank()) return
+            // UTF-16 with a byte-order mark is valid in both versions
+            val body = byteArrayOf(1, 0xFF.toByte(), 0xFE.toByte()) + s.toByteArray(Charsets.UTF_16LE) + byteArrayOf(0, 0)
+            frames.write(id.toByteArray(Charsets.ISO_8859_1))
+            frames.write(if (version == 4) synchsafe(body.size) else be32(body.size)); frames.write(byteArrayOf(0, 0)); frames.write(body)
+        }
+        text("TIT2", title); text("TPE1", artist); text("TALB", album)
+        frames.write(kept.toByteArray())
+        val body = frames.toByteArray()
+        val out = ByteArrayOutputStream(body.size + src.size)
+        out.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), version.toByte(), 0, 0))
+        out.write(synchsafe(body.size)); out.write(body)
+        out.write(src, end, src.size - end)
+        return out.toByteArray()
+    }
+
     // ------------------------------------------------------------------------------------------ M4A (iTunes atoms)
     private class Box(val type: String, val start: Int, val size: Int, val header: Int)
 
@@ -146,7 +200,46 @@ object TagWriter {
         val newKids = ByteArrayOutputStream()
         moovKids.filter { it.type != "udta" }.forEach { newKids.write(src, it.start, it.size) }
         newKids.write(udta)
-        val newMoov = box("moov", newKids.toByteArray())
+        return replaceMoov(src, top, moov, box("moov", newKids.toByteArray()))
+    }
+
+    /** Title, artist and album replaced inside the existing metadata; every other box is copied. */
+    fun editM4a(src: ByteArray, title: String, artist: String, album: String): ByteArray? {
+        val top = boxes(src, 0, src.size) ?: return null
+        val moov = top.firstOrNull { it.type == "moov" } ?: return null
+        val moovKids = boxes(src, moov.start + moov.header, moov.start + moov.size) ?: return null
+        fun bytes(b: Box) = src.copyOfRange(b.start, b.start + b.size)
+        fun kids(b: Box?, skip: Int = 0): List<Box>? = if (b == null) emptyList() else boxes(src, b.start + b.header + skip, b.start + b.size)
+        val udta = moovKids.firstOrNull { it.type == "udta" }
+        // some writers put short padding inside udta that is not a box: refuse rather than guess
+        val udtaKids = kids(udta) ?: return null
+        val meta = udtaKids.firstOrNull { it.type == "meta" }
+        val metaKids = kids(meta, 4) ?: return null
+        val ilst = metaKids.firstOrNull { it.type == "ilst" }
+        val items = kids(ilst) ?: return null
+
+        val names = listOf("nam" to title, "ART" to artist, "alb" to album)
+        val replaced = names.map { "\u00A9" + it.first }.toSet()
+        val newIlst = ByteArrayOutputStream()
+        names.forEach { (n, v) ->
+            if (v.isNotBlank()) newIlst.write(box(byteArrayOf(0xA9.toByte()) + n.toByteArray(Charsets.ISO_8859_1), box("data", be32(1) + be32(0) + v.toByteArray(Charsets.UTF_8))))
+        }
+        items.filter { it.type !in replaced }.forEach { newIlst.write(bytes(it)) }
+
+        val hdlr = metaKids.firstOrNull { it.type == "hdlr" }?.let { bytes(it) }
+            ?: box("hdlr", be32(0) + be32(0) + "mdir".toByteArray() + "appl".toByteArray() + be32(0) + be32(0) + byteArrayOf(0))
+        var metaBody = be32(0) + hdlr + box("ilst", newIlst.toByteArray())
+        metaKids.filter { it.type != "hdlr" && it.type != "ilst" }.forEach { metaBody += bytes(it) }
+        var udtaBody = box("meta", metaBody)
+        udtaKids.filter { it.type != "meta" }.forEach { udtaBody += bytes(it) }
+
+        val newKids = ByteArrayOutputStream()
+        moovKids.filter { it.type != "udta" }.forEach { newKids.write(src, it.start, it.size) }
+        newKids.write(box("udta", udtaBody))
+        return replaceMoov(src, top, moov, box("moov", newKids.toByteArray()))
+    }
+
+    private fun replaceMoov(src: ByteArray, top: List<Box>, moov: Box, newMoov: ByteArray): ByteArray? {
         val delta = newMoov.size - moov.size
 
         val out = ByteArrayOutputStream(src.size + delta + 16)

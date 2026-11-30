@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -251,7 +252,7 @@ private fun DynamicsTab(vm: PlayerViewModel) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 2, 4, 6, 8, 12).forEach { v -> Pill(if (v == 0) "Off" else "$v s", xf == v) { vm.settings.crossfade.set(v); vm.applyMisc() } }
         }
-        FxSlider("Fade between songs", if (xf == 0) "Off" else "$xf s", xf.toFloat(), 0f..12f, "Fades out the end of one song and fades in the next.", { v -> vm.settings.crossfade.set(v.toInt()) }) { vm.applyMisc() }
+        FxSlider("Fade between songs", if (xf == 0) "Off" else "$xf s", xf.toFloat(), 0f..12f, "The end of a song keeps playing, fading out, while the next one fades in over it.", { v -> vm.settings.crossfade.set(v.toInt()) }) { vm.applyMisc() }
         SubToggle("Even out loudness (ReplayGain)", vm.settings.replayGain.value, "Brings every song to a similar volume, so you stop reaching for the volume key.") { on -> vm.settings.replayGain.set(on); vm.applyMisc() }
     }
     FxCard("Soft limiter", I.Tune, fx.limiter, { on -> vm.fxEdit { it.copy(limiter = on) } }, "Rounds off peaks that would otherwise crackle. Leave on unless you want the raw signal.") {}

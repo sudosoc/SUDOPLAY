@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +96,9 @@ fun SelectionBar(vm: PlayerViewModel) {
     if (picker) PlaylistPickerSheet(vm, songs) { picker = false; sel.clear() }
     if (more) SudoSheet({ more = false }, title = "${sel.count} selected") { close ->
         if (!sel.allSelected() && sel.pool.size > 1) SheetAction(I.SelectAll, "Select all") { sel.selectAll(); close() }
+        // screens that already offer it (Downloads) are not given it twice
+        if (!anyOnline && sel.extras.none { it.label == "Delete from phone" }) SheetAction(I.Delete, "Delete from phone", danger = true) { val s = songs; close(); vm.deleteAsk = s }
+        if (!anyOnline && sel.count >= 2) SheetAction(I.QueueMusic, "Join into one file") { val s = songs; close(); sel.clear(); vm.openJoiner(s) }
         sel.extras.forEach { a -> SheetAction(a.icon(), a.label, danger = a.danger) { val s = songs; close(); a.run(s) } }
         SheetAction(I.Close, "Clear selection") { sel.clear(); close() }
     }

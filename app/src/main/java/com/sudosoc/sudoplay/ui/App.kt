@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -33,6 +34,7 @@ private fun tabsList(vm: PlayerViewModel): List<Tab> {
     val st = vm.settings
     return buildList {
         if (st.navHome.value) add(Tab(7, "Home", I.Home))
+        if (st.navLibrary.value) add(Tab(8, "Library", I.LibraryMusic))
         if (st.navSongs.value) add(Tab(0, "Songs", I.MusicNote))
         if (st.navAlbums.value) add(Tab(1, "Albums", I.Album))
         if (st.navBrowse.value) add(Tab(2, "Browse", I.Folder))
@@ -45,8 +47,8 @@ private fun tabsList(vm: PlayerViewModel): List<Tab> {
 
 /** Position of the Now Playing sheet: 0 = hidden, 1 = fully open. Follows the finger while dragging, springs when released. */
 @Stable
-class SheetState(private val scope: CoroutineScope) {
-    var frac by mutableFloatStateOf(0f); private set
+class SheetState(private val scope: CoroutineScope, initial: Float = 0f) {
+    var frac by mutableFloatStateOf(initial); private set
     var heightPx = 1f
     private var job: Job? = null
     private var from = 0f
@@ -87,13 +89,17 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
         fontKey = vm.settings.fontFamily.value, fontScalePct = vm.settings.fontScale.value,
         textHex = vm.settings.textColor.value, accentHex = vm.settings.accentColor.value,
     ) {
-        var tab by rememberSaveable { mutableIntStateOf(vm.settings.lastTab.value.takeIf { it >= 0 } ?: if (vm.settings.navHome.value) 7 else 0) }
+        var tab by rememberSaveable { mutableIntStateOf(vm.settings.lastTab.value.takeIf { it >= 0 } ?: if (vm.settings.navHome.value) 7 else 8) }
         LaunchedEffect(tab) { vm.settings.lastTab.set(tab) }
-        var detail by remember { mutableStateOf<Detail?>(null) }
+        // the open album / playlist stays open when the phone is turned
+        var detail by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<Detail?, String>(save = { it?.encode().orEmpty() }, restore = { Detail.decode(it) })) { mutableStateOf<Detail?>(null) }
         LaunchedEffect(tab, detail, vm.preview != null) { vm.sel.clear() }
         LaunchedEffect(vm.wantTab) { vm.wantTab?.let { w -> if (w == 5) vm.settings.navOnline.set(true); if (w == 6) vm.settings.navDownloads.set(true); tab = w; detail = null; vm.wantTab = null } }
         val scope = rememberCoroutineScope()
-        val sheet = remember { SheetState(scope) }
+        // so does the open player
+        var playerWasOpen by rememberSaveable { mutableStateOf(false) }
+        val sheet = remember { SheetState(scope, if (playerWasOpen) 1f else 0f) }
+        LaunchedEffect(sheet) { androidx.compose.runtime.snapshotFlow { sheet.frac > 0.5f }.collect { playerWasOpen = it } }
         val cfg = androidx.compose.ui.platform.LocalConfiguration.current
         LaunchedEffect(Unit) {
             if (!vm.carChecked) {
@@ -120,7 +126,11 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                 val cur = if (tabs.any { it.index == tab }) tab else tabs.first().index
                 val pos = vm.settings.navPos.value
                 val nav: @Composable () -> Unit = {
-                    NavBar(tabs, cur, vertical = pos == "left" || pos == "right") { tab = it; detail = null; vm.closePreview(); vm.haptics.tick() }
+                    NavBar(tabs, cur, vertical = pos == "left" || pos == "right") {
+                        // tapping the open Settings tab again goes back to its first page
+                        if (it == cur && it == 4) vm.settingsHome = true
+                        tab = it; detail = null; vm.closePreview(); vm.haptics.tick()
+                    }
                 }
                 val body: @Composable ColumnScope.() -> Unit = {
                     if (vm.offline) OfflineBanner()
@@ -137,9 +147,14 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                                 1 -> AlbumsTab(vm) { detail = it }
                                 2 -> BrowseTab(vm) { detail = it }
                                 3 -> PlaylistsTab(vm) { detail = it }
+                                8 -> LibraryTab(vm) { detail = it }
                                 5 -> OnlineTab(vm)
                                 6 -> DownloadsTab(vm)
-                                7 -> HomeTab(vm, onTab = { tab = it; detail = null; vm.closePreview() })
+                                7 -> HomeTab(vm, onTab = { want ->
+                                    // playlists live inside the library unless they have their own tab
+                                    if (want == 3 && !vm.settings.navPlaylists.value && vm.settings.navLibrary.value) { vm.settings.libSection.set(LIB_PLAYLISTS); tab = 8 } else tab = want
+                                    detail = null; vm.closePreview()
+                                })
                                 else -> SettingsTab(vm)
                             }
                             }
@@ -182,7 +197,12 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                 else if (vm.settings.lastSeenVersion.value != APP_VERSION) WhatsNew(APP_VERSION) { vm.settings.lastSeenVersion.set(APP_VERSION) }
                 vm.dlRequest?.let { (items, name) -> DownloadDialog(vm, items, name) { vm.dlRequest = null } }
                 vm.infoSong?.let { SongInfoDialog(vm, it) { vm.infoSong = null } }
+                SongDialogs(vm)
                 vm.clipSong?.let { ClipScreen(vm, it) { vm.clipSong = null } }
+                if (vm.showTools) ToolsScreen(vm)
+                vm.joiner?.let { j -> key(j) { JoinScreen(vm, j) } }
+                vm.editor?.let { e -> key(e) { AudioEditor(vm, e) } }
+                vm.madeFile?.let { MadeFileDialog(vm, it) }
             }
             vm.playlistTarget?.let { PlaylistPickerSheet(vm, listOf(it)) { vm.playlistTarget = null } }
         }

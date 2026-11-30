@@ -46,6 +46,12 @@ class OnlineLibrary(ctx: Context) {
     /** The file is gone: every online id that pointed at it goes back to being "online only". */
     fun unmapLocal(localIds: Set<Long>) { if (local.values.removeAll(localIds)) save() }
 
+    fun remapLocal(map: Map<Long, Long>) {
+        var changed = false
+        local.keys.toList().forEach { k -> val v = local.getValue(k); map[v]?.let { local[k] = it; changed = true } }
+        if (changed) save()
+    }
+
     fun stub(e: OnlineEntry) = Song(
         id = e.id, title = e.title, artist = e.artist.ifBlank { "Online" }, album = "Online", albumId = 0, durationMs = e.durationSec * 1000,
         uri = Uri.parse(e.url.ifBlank { "https://search.invalid/" }), dateAdded = 0, track = 0, folder = "", path = "", artUrl = e.thumb, online = true,

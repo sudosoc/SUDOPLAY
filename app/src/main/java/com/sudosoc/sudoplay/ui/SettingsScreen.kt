@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -49,11 +50,12 @@ import androidx.compose.ui.graphics.luminance
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.CoverStore
 
-const val APP_VERSION = "0.18.0"
+const val APP_VERSION = "0.21.1"
 
 @Composable
 fun SettingsTab(vm: PlayerViewModel) {
     var page by rememberSaveable { mutableStateOf("home") }
+    LaunchedEffect(vm.settingsHome) { if (vm.settingsHome) { page = "home"; vm.settingsHome = false } }
 
     BackHandler(enabled = page != "home") {
         page = when (page) {
@@ -109,7 +111,8 @@ internal fun SubHeader(title: String, onBack: () -> Unit) {
 @Composable
 internal fun SectionLabel(text: String) {
     val t = LocalSudo.current
-    Text(text.uppercase(), color = t.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+    // translated first: the capitals would no longer be found in the dictionary
+    Text(Tr.t(text).uppercase(), color = t.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
 }
 
@@ -198,9 +201,10 @@ internal fun HomePage(vm: PlayerViewModel, onOpen: (String) -> Unit) {
         if (q.isNotBlank()) {
             val hits = SETTINGS_INDEX.filter { (title, words, _) -> (title + " " + words + " " + Tr.t(title)).lowercase().contains(q.trim().lowercase()) }
             if (hits.isEmpty()) HintLine("Nothing matches")
-            hits.forEach { (title, _, page) -> NavRow(I.Search, title, null) { q = ""; if (page == "report") reportProblem(ctx) else onOpen(page) } }
+            hits.forEach { (title, _, page) -> NavRow(I.Search, title, null) { q = ""; when (page) { "report" -> reportProblem(ctx); "tools" -> vm.showTools = true; else -> onOpen(page) } } }
             Spacer(Modifier.height(24.dp)); return@Column
         }
+        NavRow(I.ContentCut, "Audio tools", "Edit files, ringtones, join songs, sound from video") { vm.showTools = true }
         SectionLabel("Look & feel")
         RowCard {
             Column(Modifier.weight(1f)) {
@@ -265,6 +269,7 @@ internal fun BigSection(icon: ImageVector, title: String, arabic: String, desc: 
 
 
 internal val SETTINGS_INDEX = listOf(
+    Triple("Audio tools", "editor cut ringtone join merge video karaoke محرر قص نغمة دمج فيديو", "tools"),
     Triple("App themes", "theme colors dark light amoled ثيم ألوان", "app_themes"),
     Triple("Player themes", "player look now playing شكل المشغل", "player_themes"),
     Triple("App logo & icon", "logo launcher icon شعار أيقونة", "logos"),

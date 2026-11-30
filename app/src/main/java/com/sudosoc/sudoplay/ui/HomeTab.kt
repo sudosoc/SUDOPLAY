@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -78,6 +79,7 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
                 vm.smart(Smart.Recent).firstOrNull()?.let { last -> item { PillButton("Resume", I.PlayArrow, filled = true) { vm.play(listOf(last), 0) } } }
                 item { PillButton("Shuffle all", I.Shuffle, filled = vm.smart(Smart.Recent).isEmpty()) { vm.shufflePlay(vm.songs) } }
                 item { PillButton("Discover", I.Explore) { onTab(5) } }
+                item { PillButton("Audio tools", I.ContentCut) { vm.showTools = true } }
                 item { PillButton("Playlists", I.LibraryMusic) { onTab(3) } }
                 item { PillButton("Downloads", I.Download) { onTab(6) } }
             }
