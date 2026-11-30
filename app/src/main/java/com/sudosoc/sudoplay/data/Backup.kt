@@ -27,7 +27,8 @@ object Backup {
         val ol = runCatching { File(ctx.filesDir, "onlinelib.json").takeIf { it.exists() }?.readText() }.getOrNull() ?: ""
         // what each song number means, so another phone can find the same files under its own numbers
         val index = File(ctx.filesDir, SongIndex.FILE).takeIf { it.exists() }?.readText() ?: ""
-        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).put("songindex", index).toString()
+        val subs = File(ctx.filesDir, "subscriptions.json").takeIf { it.exists() }?.readText() ?: ""
+        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).put("songindex", index).put("subs", subs).toString()
     }
 
     /** Returns true when the file was a valid SUDOPLAY backup and has been applied (restart the app afterwards). */
@@ -62,6 +63,10 @@ object Backup {
         }
         val indexFile = File(ctx.filesDir, SongIndex.FILE)
         if (index.isBlank()) indexFile.delete() else indexFile.writeText(index)
+        val subs = root.optString("subs", "")
+        val subsFile = File(ctx.filesDir, "subscriptions.json")
+        if (subs.isBlank()) subsFile.delete() else subsFile.writeText(subs)
+        SubStore.forget()
         e.commit()
         true
     }.getOrDefault(false)

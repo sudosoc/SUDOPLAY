@@ -77,7 +77,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     internal val prefs = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE)
     val store = PlaylistStore.shared(ctx)
     /** Online songs that live in playlists, and which of them are now also on the phone. */
-    val olib = com.sudosoc.sudoplay.data.OnlineLibrary(ctx)
+    val olib = com.sudosoc.sudoplay.data.OnlineLibrary.shared(ctx)
 
     // ---- settings / theme ----
     val settings = AppSettings(prefs)
@@ -194,22 +194,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        com.sudosoc.sudoplay.online.AppCore.init(ctx)
+        // with the library loaded, more files are recognised as "already on the phone"
         com.sudosoc.sudoplay.online.DownloadCenter.alreadySaved = { item, extra -> localMatch(item, extra)?.id }
-        com.sudosoc.sudoplay.online.DownloadCenter.onAlreadyHave = { _, _, localId, playlistId -> playlistId?.let { store.addSong(it, localId) } }
-        com.sudosoc.sudoplay.online.Online.attach(ctx)
+        com.sudosoc.sudoplay.online.AppCore.libraryChanged = { refreshLibrary() }
         store.onAdd = { sid -> rememberOnline(sid) }
-        com.sudosoc.sudoplay.online.DownloadCenter.attach(ctx) { job ->
-            job.playlistId?.let { if (job.songId > 0) store.addSong(it, job.songId) }
-            if (job.songId > 0) { job.origIds.forEach { olib.mapLocal(it, job.songId) }; saveExtras(job) }
-            refreshLibrary()
-        }
-        com.sudosoc.sudoplay.online.DownloadCenter.restore()   // unfinished downloads from last time carry on
         checkForUpdate()
+        // followed playlists: look for new songs a little after opening, when it has been a while
+        viewModelScope.launch {
+            delay(6000)
+            com.sudosoc.sudoplay.online.PlaylistSync.schedule(ctx)
+            com.sudosoc.sudoplay.online.PlaylistSync.runDue(ctx)
+        }
     }
 
     // ---- "is this song already on the phone?" — same file, or the same title + artist (+ length) in the library ----
     internal var matchSrc: List<Song>? = null
-    internal val matchIdx = HashMap<String, MutableList<Song>>()
+    internal var matchIndex: com.sudosoc.sudoplay.online.LibraryMatch? = null
     /** Where a resolved online song came from when it was played from a "name only" entry. */
     internal val stubOf = HashMap<Long, Long>()
     internal var mixJob: Job? = null
@@ -251,6 +252,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var onlineQuery by mutableStateOf<String?>(null)
     val search = com.sudosoc.sudoplay.ui.OnlineSearchState()
     var wantTab by mutableStateOf<Int?>(null)
+    /** Asked from outside (a notification, the share window): show this playlist. */
+    var wantPlaylist by mutableStateOf<String?>(null)
+    /** The search over the whole app, and where one of its results leads. */
+    var showSearch by mutableStateOf(false)
+    internal var wantDetail by mutableStateOf<com.sudosoc.sudoplay.ui.Detail?>(null)
+    var wantSettings by mutableStateOf<String?>(null)
     internal val favPrefs get() = (prefs.getString("fav_sheikhs", "") ?: "").split("\n").filter { it.contains('\t') }
     var favSheikhs by mutableStateOf(favPrefs.map { it.substringBefore('\t') to it.substringAfter('\t') })
     internal var playJob: Job? = null

@@ -138,6 +138,35 @@ internal fun LyricsView(vm: PlayerViewModel) {
 
 private data class QueueRow(val key: String, val index: Int, val song: Song)
 
+/** "5 songs left • 18 min • ends 23:40", following the real play order (shuffle included) and the speed. */
+@Composable
+private fun QueueTimeLine(vm: PlayerViewModel) {
+    val t = LocalSudo.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (vm.queue.isEmpty()) return
+    if (vm.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) {
+        Text(if (vm.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) "Repeating this song" else "The queue is on repeat",
+            color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
+        return
+    }
+    val upcoming = remember(vm.queue, vm.queueIndex, vm.shuffle) { vm.upcomingLengths() }
+    val left = com.sudosoc.sudoplay.playback.QueueClock.left(vm.duration, vm.position, upcoming, vm.speed)
+    if (left.ms <= 0) return
+    val minutes = (left.ms + 59_999) / 60_000
+    val length = if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
+    val songs = if (left.songs == 0) "Last song" else if (left.songs == 1) "1 song after this" else "${left.songs} songs after this"
+    val end = if (left.exact) android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(System.currentTimeMillis() + left.ms)) else null
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(songs, color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall)
+        Text("•", color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall)
+        Text(if (left.exact) "$length left" else "$length or more", color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall)
+        if (end != null) {
+            Text("•", color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall)
+            Text("ends $end", color = t.primary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 @Composable
 internal fun QueueList(vm: PlayerViewModel) {
     val t = LocalSudo.current
@@ -163,10 +192,14 @@ internal fun QueueList(vm: PlayerViewModel) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().sudoPanel(RoundedCornerShape(24.dp)), state = state) {
         item("queue_head") {
+            Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${vm.queue.size} in queue", color = t.text.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
                 TextButton({ toastText(ctx, "Saved as “${vm.saveQueueAsPlaylist()}”") }, enabled = vm.queue.isNotEmpty()) { Text("Save as playlist") }
                 TextButton({ vm.clearQueueKeepCurrent() }, enabled = vm.queue.size > 1) { Text("Clear") }
+            }
+            QueueTimeLine(vm)
+            if (vm.queue.size > 2) HintCard(vm.settings, Hints.QUEUE, "Drag the handle to reorder. Tap a song to jump to it.")
             }
         }
         itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->

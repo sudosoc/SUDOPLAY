@@ -24,6 +24,8 @@ data class EditSpec(
     /** Lower the voice that sits in the middle of a stereo song (karaoke). */
     val vocalCut: Boolean = false,
     val reverse: Boolean = false,
+    /** Steady background noise taken out: 0 off, 1 light, 2 medium, 3 strong. */
+    val denoise: Int = 0,
 ) {
     val selectionMs: Long get() = (endMs - startMs).coerceAtLeast(0)
     fun gain(): Float = 10f.pow(volumeDb / 20f)
@@ -48,7 +50,7 @@ data class EditSpec(
     }
 
     /** True when the file would be the original sound, only possibly shortened. */
-    fun unchangedSound(): Boolean = !normalize && !vocalCut && !reverse && speed == 1f && pitchSemi == 0 && volumeDb == 0f && fadeInMs == 0L && fadeOutMs == 0L &&
+    fun unchangedSound(): Boolean = !normalize && !vocalCut && !reverse && denoise == 0 && speed == 1f && pitchSemi == 0 && volumeDb == 0f && fadeInMs == 0L && fadeOutMs == 0L &&
         fx.copy(preset = "") == FxState(enabled = true)
 
     /** Every sound setting back to the original, the cut left as it is. */
@@ -90,7 +92,7 @@ enum class EditStyle(val title: String, val about: String) {
             Deep -> base.copy(pitchSemi = -4)
             Bass -> base.copy(fx = eq(70, 60, 40, 20, 0, 0, 0, 0, 0, 0))
             Hall -> base.copy(fx = base.fx.copy(reverbOn = true, room = 85, reverbMix = 35, widthOn = true, width = 130))
-            ClearVoice -> base.copy(normalize = true, fx = eq(-120, -90, -40, -10, 0, 20, 40, 30, 0, -30).copy(compOn = true, compAmt = 55))
+            ClearVoice -> base.copy(normalize = true, denoise = 2, fx = eq(-120, -90, -40, -10, 0, 20, 40, 30, 0, -30).copy(compOn = true, compAmt = 55))
             Karaoke -> base.copy(vocalCut = true)
             Radio -> base.copy(fx = eq(-120, -120, -90, -20, 30, 50, 30, -50, -120, -120).copy(widthOn = true, width = 0))
         }

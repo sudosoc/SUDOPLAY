@@ -47,7 +47,7 @@ class CarLibrary(private val ctx: Context) {
             id == RECENT -> all.sortedByDescending { it.dateAdded }.take(100)
             id.startsWith(LIST) -> {
                 val byId = all.associateBy { it.id }
-                val local = OnlineLibrary(ctx)
+                val local = OnlineLibrary.shared(ctx)
                 PlaylistStore(ctx).get(id.removePrefix(LIST))?.songIds?.mapNotNull { byId[it] ?: local.localFor(it)?.let { l -> byId[l] } }
             }
             else -> null

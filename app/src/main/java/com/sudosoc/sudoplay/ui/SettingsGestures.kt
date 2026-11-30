@@ -70,8 +70,11 @@ internal fun GestureEditorPage(vm: PlayerViewModel, onBack: () -> Unit) {
     val t = LocalSudo.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SubHeader("Gesture editor", onBack)
-        Text("Pick the action for each gesture on the player page. Buttons and lists keep working as usual.", color = t.text.copy(alpha = 0.62f),
+        Text("Pick the action for each gesture on a song in a list and on the player page.", color = t.text.copy(alpha = 0.62f),
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+        SectionLabel("Songs in lists")
+        RowSwipePicker("Swipe a song right", s.rowSwipeRight.value) { s.rowSwipeRight.set(it) }
+        RowSwipePicker("Swipe a song left", s.rowSwipeLeft.value) { s.rowSwipeLeft.set(it) }
         SectionLabel("Double-tap")
         SwitchRow("Double-tap gestures", null, s.doubleTap.value) { s.doubleTap.set(it) }
         ActionPicker("Left third", "Double-tap on the left side", s.gDtL.value) { s.gDtL.set(it) }
@@ -87,6 +90,7 @@ internal fun GestureEditorPage(vm: PlayerViewModel, onBack: () -> Unit) {
         ActionPicker("Hold, then let go", "Without dragging", s.gLp.value) { s.gLp.set(it) }
         ActionPicker("Two-finger tap", "Tap with two fingers at once", s.gTwo.value) { s.gTwo.set(it) }
         RowCard(onClick = {
+            s.rowSwipeRight.set("next"); s.rowSwipeLeft.set("fav")
             s.gDtL.set("playpause"); s.gDtC.set("playpause"); s.gDtR.set("playpause")
             s.gSwR.set("next"); s.gSwL.set("prev"); s.gSwU.set("none"); s.gLp.set("cover"); s.gTwo.set("none")
         }) {
@@ -95,6 +99,19 @@ internal fun GestureEditorPage(vm: PlayerViewModel, onBack: () -> Unit) {
             TitleSub("Back to defaults", null, Modifier.weight(1f))
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun RowSwipePicker(title: String, current: String, onPick: (String) -> Unit) {
+    val t = LocalSudo.current
+    var open by remember { mutableStateOf(false) }
+    RowCard(onClick = { open = true }) {
+        TitleSub(title, null, Modifier.weight(1f))
+        Text(RowSwipe.label(current), color = t.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+    }
+    if (open) SudoSheet({ open = false }, title = title) { close ->
+        RowSwipe.all.forEach { (id, label) -> SudoMenuItem(label, selected = id == current) { onPick(id); close() } }
     }
 }
 

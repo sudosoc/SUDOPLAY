@@ -180,6 +180,22 @@ internal fun PlayerViewModel.tryRestore() {
 }
 
 /** Same song + same quality = same key, even though the signed link changes every time it is resolved. */
+/** Lengths of the songs still to come, in the order the player will take them. */
+internal fun PlayerViewModel.upcomingLengths(): List<Long> {
+    val after = queue.drop(queueIndex + 1).map { it.durationMs }
+    val c = controller ?: return after
+    val line = c.currentTimeline
+    if (!c.shuffleModeEnabled || line.windowCount != queue.size) return after
+    val out = ArrayList<Long>()
+    var i = c.currentMediaItemIndex
+    while (out.size < line.windowCount) {
+        i = line.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+        if (i == androidx.media3.common.C.INDEX_UNSET) break
+        out += queue.getOrNull(i)?.durationMs ?: 0
+    }
+    return out
+}
+
 internal fun PlayerViewModel.toItem(s: Song): MediaItem = QueueItems.of(s, onlineOrigin[s.id])
 
 /** The song behind a queue item: from the library, from this session, or rebuilt from what the item itself carries. */

@@ -275,6 +275,7 @@ internal fun PlayerContent(vm: PlayerViewModel, pt: PlayerTheme, sheet: SheetSta
                     scaleY = 1f - k * 0.18f
                 },
             )
+            if (mode == 0) HintCard(s, Hints.PLAYER, "Swipe down to close. Double-tap plays or pauses; hold and drag to seek.", Modifier.align(Alignment.TopCenter).systemBarsPadding().padding(top = 60.dp))
             GestureHud(hud, Modifier.align(Alignment.Center))
             AnimatedVisibility(scrubTarget != null, Modifier.align(Alignment.Center), enter = fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f), exit = fadeOut()) {
                 ScrubOverlay(scrubDelta, scrubTarget ?: 0L, vm.duration)

@@ -71,41 +71,6 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 // The library and its files: filters, edits, deletes, imports, backups and updates. (Part of [PlayerViewModel].)
-// ---- cover + lyrics saved next to a download ----
-internal fun PlayerViewModel.saveExtras(job: com.sudosoc.sudoplay.online.DlJob) {
-    if (!settings.dlExtras.value) return
-    val id = job.songId
-    viewModelScope.launch(Dispatchers.IO) {
-        var coverJpeg: ByteArray? = null
-        runCatching {
-            job.thumb?.let { u ->
-                com.sudosoc.sudoplay.online.Online.fetchBytes(u)?.let { b ->
-                    android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bmp ->
-                        val side = minOf(bmp.width, bmp.height)
-                        val sq = if (bmp.width == bmp.height) bmp else android.graphics.Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
-                        CoverStore.saveForId(ctx, id, sq)
-                        coverJpeg = java.io.ByteArrayOutputStream().also { o -> sq.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray()
-                    }
-                }
-            }
-        }
-        runCatching {
-            var artist = lyricArtist(job.artist)
-            var title = job.title
-            if (artist.isBlank()) Regex("""\s[-–—]\s""").find(title)?.let { m -> artist = title.substring(0, m.range.first).trim(); title = title.substring(m.range.last + 1) }
-            val tmp = Song(id, lyricTitle(title, artist), artist, "", 0, job.durSec * 1000, android.net.Uri.EMPTY, 0, 0)
-            LyricsFetcher.fetch(ctx, tmp)
-        }
-        // finally put the name, cover and lyrics inside the file itself, so they travel with it
-        runCatching {
-            if (id > 0) {
-                val uri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                com.sudosoc.sudoplay.data.TagWriter.write(ctx, uri, null, com.sudosoc.sudoplay.data.Tags(job.title, job.artist, cover = coverJpeg, lyrics = LyricsFetcher.raw(ctx, id)))
-            }
-        }
-    }
-}
-
 /** Downloaded songs: everything in Music/SUDOPLAY plus whatever a playlist entry was mapped to. */
 fun PlayerViewModel.downloadedSongs(): List<Song> {
     val mapped = olib.localIds()
@@ -219,7 +184,7 @@ internal fun PlayerViewModel.deleteFiles(list: List<Song>, done: (Set<Long>) -> 
 }
 
 /** [input] is a link, or pasted / loaded text. Creates the playlist and calls [done] with a message (error or result). */
-fun PlayerViewModel.importPlaylist(input: String, nameHint: String, done: (String) -> Unit) {
+fun PlayerViewModel.importPlaylist(input: String, nameHint: String, follow: Boolean = false, done: (String) -> Unit) {
     if (importBusy != null) return
     importBusy = "Reading the playlist…"
     viewModelScope.launch {
@@ -232,13 +197,12 @@ fun PlayerViewModel.importPlaylist(input: String, nameHint: String, done: (Strin
             }
             if (imp.tracks.isEmpty()) { done("No songs found in that"); return@launch }
             importBusy = "Adding ${imp.tracks.size} songs…"
-            val entries = imp.tracks.map { t ->
-                val key = if (t.url.isNotBlank()) t.url else "search:" + (t.artist + "|" + t.title).lowercase().replace(Regex("\\s+"), " ").trim()
-                com.sudosoc.sudoplay.data.OnlineEntry(com.sudosoc.sudoplay.online.Online.idFor(key), t.kind?.name ?: "Link", t.title, t.artist, t.thumb, t.durationSec, t.url)
-            }
+            val entries = imp.tracks.map { com.sudosoc.sudoplay.online.entryOf(it) }
             olib.putAll(entries)
             val p = store.create(nameHint.ifBlank { imp.name })
             store.addSongs(p.id, entries.map { it.id })
+            if (follow && one.size == 1 && com.sudosoc.sudoplay.online.Online.isLink(one[0]))
+                com.sudosoc.sudoplay.online.PlaylistSync.link(ctx, p.id, one[0], entries.map { it.id }.toSet())
             done("Imported ${entries.size} songs into “${p.name}”")
             android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t("Imported ${entries.size} songs — see Playlists"), android.widget.Toast.LENGTH_LONG).show()
         } catch (e: Throwable) {
@@ -246,6 +210,16 @@ fun PlayerViewModel.importPlaylist(input: String, nameHint: String, done: (Strin
             done(msg)
             android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t("Import failed: $msg"), android.widget.Toast.LENGTH_LONG).show()
         } finally { importBusy = null }
+    }
+}
+
+/** "Check now" on a followed playlist. */
+fun PlayerViewModel.checkPlaylist(id: String, done: () -> Unit) {
+    viewModelScope.launch {
+        val r = try { com.sudosoc.sudoplay.online.PlaylistSync.check(ctx, id) } finally { done() }
+        r ?: return@launch
+        val msg = r.error ?: if (r.added == 0) "No new songs" else if (r.added == 1) "1 new song" else "${r.added} new songs"
+        android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t(msg), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

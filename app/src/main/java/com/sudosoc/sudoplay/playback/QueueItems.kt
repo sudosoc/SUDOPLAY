@@ -51,6 +51,15 @@ object QueueStore {
             .putInt("q_idx", p.currentMediaItemIndex).putLong("q_pos", p.currentPosition.coerceAtLeast(0)).apply()
     }
 
+    /** Adds to the saved queue while no player holds it (a song shared to the app before it was opened). */
+    fun append(prefs: SharedPreferences, item: SavedQueueItem, next: Boolean) {
+        val saved = load(prefs)
+        val items = ArrayList(saved?.items.orEmpty())
+        val index = saved?.index?.coerceIn(0, maxOf(items.size - 1, 0)) ?: 0
+        items.add(if (next && items.isNotEmpty()) index + 1 else items.size, item)
+        prefs.edit().putString("q_json", SavedQueueItem.encode(items)).remove("q_ids").putInt("q_idx", index).apply()
+    }
+
     fun load(prefs: SharedPreferences): Saved? {
         val items = prefs.getString("q_json", null)?.let { SavedQueueItem.decode(it) }
             ?: (prefs.getString("q_ids", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }.map { SavedQueueItem(it, null) }

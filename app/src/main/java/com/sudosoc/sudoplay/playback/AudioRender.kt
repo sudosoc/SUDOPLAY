@@ -407,17 +407,32 @@ object AudioRender {
             var rate = 0
             var channels = 0
             var vocal: VocalCut? = null
+            var denoiser: Denoiser? = null
             var rawOut: java.io.BufferedOutputStream? = null
             fun toChain(pcm: ShortArray) {
                 val c = chain ?: EditChain(spec, rate, channels, sink).also { chain = it }
                 c.feed(pcm, pcm.size)
+            }
+            /** Where the cleaned-up sound of the selection goes next. */
+            fun onward(pcm: ShortArray) {
+                if (pcm.isEmpty()) return
+                if (!spec.reverse) return toChain(pcm)
+                // backwards needs the whole selection first: it is parked in a temporary file
+                val out = rawOut ?: File.createTempFile("reverse", ".pcm", ctx.cacheDir).also { raw = it }.outputStream().buffered().also { rawOut = it }
+                val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                bytes.asShortBuffer().put(pcm)
+                out.write(bytes.array())
             }
             var before = 0L
             parts.forEachIndexed { index, (a, b) ->
                 val partFrames = { (b - a) * rate / 1000 }
                 var frame = 0L
                 decode(ctx, uri, a, b, cancelled) { pcm, sr, ch, at ->
-                    if (rate == 0) { rate = sr; channels = ch; if (spec.vocalCut && ch == 2) vocal = VocalCut(sr) }
+                    if (rate == 0) {
+                        rate = sr; channels = ch
+                        if (spec.vocalCut && ch == 2) vocal = VocalCut(sr)
+                        if (spec.denoise > 0) denoiser = Denoiser(sr, ch, spec.denoise)
+                    }
                     if (sr != rate || ch != channels) return@decode
                     if (gain != 1f) for (i in pcm.indices) pcm[i] = (pcm[i] * gain).roundToInt().coerceIn(-32768, 32767).toShort()
                     vocal?.process(pcm, pcm.size)
@@ -433,18 +448,13 @@ object AudioRender {
                         }
                     }
                     frame += pcm.size / channels
-                    if (spec.reverse) {
-                        // backwards needs the whole selection first: it is parked in a temporary file
-                        val out = rawOut ?: File.createTempFile("reverse", ".pcm", ctx.cacheDir).also { raw = it }.outputStream().buffered().also { rawOut = it }
-                        val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-                        bytes.asShortBuffer().put(pcm)
-                        out.write(bytes.array())
-                    } else toChain(pcm)
+                    onward(denoiser?.process(pcm) ?: pcm)
                     val half = if (spec.reverse) 0.5f else 1f
                     progress(share + (before + (at / 1000 - a)).coerceIn(0, total).toFloat() / total * (0.98f - share) * half)
                 }
                 before += b - a
             }
+            denoiser?.let { onward(it.flush()) }
             rawOut?.close()
             raw?.let { f -> readBackwards(f, channels, cancelled) { block, p -> toChain(block); progress(share + (0.98f - share) * (0.5f + p / 2)) } }
             val c = chain ?: error("The selected part has no sound")

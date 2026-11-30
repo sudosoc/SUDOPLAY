@@ -46,11 +46,16 @@ fun DownloadsTab(vm: PlayerViewModel) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Play", I.PlayArrow, filled = true) { vm.play(list, 0, false) }
             PillButton("Shuffle", I.Shuffle) { vm.shufflePlay(list) }
+            PillButton("Storage", I.DeleteSweep) { vm.wantSettings = "storage"; vm.wantTab = 4 }
         }
         if (list.isNotEmpty() && !vm.sel.active) Text("Tip: touch and hold a song to select several", color = t.text.copy(alpha = 0.5f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp))
 
-        LazyColumn(Modifier.weight(1f)) {
-            val jobs = DownloadCenter.jobs.filter { it.state != "Done" }
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        val jobs = DownloadCenter.jobs.filter { it.state != "Done" }
+        // the running downloads (and their heading) sit above the songs
+        val playingAt = list.indexOfFirst { it.id == vm.current?.id }.let { if (it < 0) -1 else it + if (jobs.isEmpty()) 0 else jobs.size + 1 }
+        Box(Modifier.weight(1f)) {
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
             if (jobs.isNotEmpty()) {
                 item("jobs_head") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,6 +93,8 @@ fun DownloadsTab(vm: PlayerViewModel) {
             items(list, key = { "dl_" + it.id }) { s ->
                 SongRow(s, vm, onClick = { vm.play(list, list.indexOf(s)) }, pool = list)
             }
+        }
+        JumpToPlaying(state, playingAt)
         }
     }
 }

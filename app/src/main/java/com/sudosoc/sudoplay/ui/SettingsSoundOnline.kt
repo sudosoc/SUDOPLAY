@@ -61,14 +61,15 @@ internal fun SoundPage(vm: PlayerViewModel, onBack: () -> Unit) {
         SliderRow("Fade between songs", if (s.crossfade.value == 0) "Off" else "${s.crossfade.value} s", s.crossfade.value.toFloat(), 0f..12f, steps = 11, onDone = { vm.applyMisc() }) { s.crossfade.set(it.toInt()) }
         HintLine("Overlaps the end of a song with the start of the next. Takes effect on the next track change.")
         SwitchRow("Even out loudness (ReplayGain)", "Brings every song to a similar volume so you stop touching the volume key", s.replayGain.value) { s.replayGain.set(it); vm.applyMisc() }
-        SwitchRow("Sound per output", "Off: one sound everywhere. On: each headphones / speaker remembers its own (now: ${vm.outputName})", s.deviceEq.value) { s.deviceEq.set(it) }
         SectionLabel("Playback")
         SwitchRow("Skip silence", "Jumps over silent gaps inside tracks — good for lectures and live recordings", s.skipSilence.value) { s.skipSilence.set(it); vm.applyMisc() }
-        SwitchRow("Fade out when the sleep timer ends", "Volume eases down over the last 15 seconds instead of cutting off", s.sleepFade.value) { s.sleepFade.set(it) }
-        SwitchRow("Shake to skip", "Shake the phone to jump to the next track (only while playing)", s.shake.value) { s.shake.set(it) }
         SwitchRow("Resume when headphones connect", "Starts playing again when Bluetooth or wired audio connects", s.resumeOnConnect.value) { s.resumeOnConnect.set(it) }
-        SectionLabel("Long recordings")
-        SwitchRow("Lecture mode", "Recordings longer than ${s.lectureMinutes.value} min remember where you stopped and the speed you used", s.lectureMode.value) { s.lectureMode.set(it) }
+        Advanced {
+            SwitchRow("Sound per output", "Off: one sound everywhere. On: each headphones / speaker remembers its own (now: ${vm.outputName})", s.deviceEq.value) { s.deviceEq.set(it) }
+            SwitchRow("Fade out when the sleep timer ends", "Volume eases down over the last 15 seconds instead of cutting off", s.sleepFade.value) { s.sleepFade.set(it) }
+            SwitchRow("Shake to skip", "Shake the phone to jump to the next track (only while playing)", s.shake.value) { s.shake.set(it) }
+            SwitchRow("Lecture mode", "Recordings longer than ${s.lectureMinutes.value} min remember where you stopped and the speed you used", s.lectureMode.value) { s.lectureMode.set(it) }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -126,27 +127,23 @@ internal fun OnlineSettingsPage(vm: PlayerViewModel, onOpen: (String) -> Unit, o
         SwitchRow("Show the Online tab", "YouTube, SoundCloud, Audius, Quran, archive.org, radio and links", s.navOnline.value) { s.navOnline.set(it) }
         SectionLabel("Streaming")
         ChoiceRow("Streaming quality", "Auto uses the best on Wi-Fi and a lighter file on mobile data", listOf(0 to "Auto", 1 to "High", 2 to "Data saver"), s.streamQuality.value) { s.streamQuality.set(it) }
-        ChoiceRow("Replay cache", "Songs you stream are kept so they replay instantly and survive short network drops", listOf(0 to "Off", 256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB"), s.streamCacheMb.value) { s.streamCacheMb.set(it) }
-        var cached by remember { mutableStateOf(com.sudosoc.sudoplay.playback.StreamCache.usedBytes(ctx) / 1_048_576) }
-        RowCard(onClick = { com.sudosoc.sudoplay.playback.StreamCache.clear(ctx); cached = 0; toastText(ctx, "Cache cleared") }) {
-            Icon(I.DeleteSweep, null, tint = t.primary)
-            Spacer(Modifier.width(12.dp))
-            TitleSub("Clear replay cache", "$cached MB used", Modifier.weight(1f))
-        }
+        NavRow(I.DeleteSweep, "Storage", "Cache and downloads: see their size and clear them") { onOpen("storage") }
         SwitchRow("Offline mode", "Shows only what is on this phone, so nothing you tap needs internet", s.offlineMode.value) { s.offlineMode.set(it) }
         SectionLabel("Downloads")
         SwitchRow("Save cover & lyrics with downloads", "After a download finishes, fetches the picture and (from lrclib.net) the lyrics so the song looks complete offline. Sends only title and artist", s.dlExtras.value) { s.dlExtras.set(it) }
         SwitchRow("Download on Wi-Fi only", "Refuses new downloads on mobile data", s.dlWifiOnly.value) { s.dlWifiOnly.set(it) }
-        SectionLabel("Discovery")
-        SwitchRow("Personalized “For you”", "Sends the names of your most-played artists to Deezer to find related music. Off by default; charts and genres never send anything about you", s.discoverPersonal.value) { s.discoverPersonal.set(it) }
-        SectionLabel("Privacy")
-        SwitchRow("Search suggestions", "Sends what you type to Google's suggestion service while you type. Off by default", suggest) { suggest = it; prefs.edit().putBoolean("online_suggest", it).apply() }
         SwitchRow("Download missing lyrics", "Asks lrclib.net (free, no account) when a song has none. Sends only title, artist, album and length", s.autoLyrics.value) { s.autoLyrics.set(it) }
-        NavRow(I.Search, "Network log", "${com.sudosoc.sudoplay.data.NetLog.entries.size} requests since the app started • see exactly what leaves your phone") { onOpen("netlog") }
-        RowCard(onClick = { prefs.edit().remove("online_hist").apply(); hist = 0 }) {
-            Icon(I.DeleteSweep, null, tint = t.primary)
-            Spacer(Modifier.width(12.dp))
-            TitleSub("Clear online search history", "$hist saved searches", Modifier.weight(1f))
+        Advanced {
+    ChoiceRow("Replay cache", "Songs you stream are kept so they replay instantly and survive short network drops", listOf(0 to "Off", 256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB"), s.streamCacheMb.value) { s.streamCacheMb.set(it) }
+            SwitchRow("Personalized “For you”", "Sends the names of your most-played artists to Deezer to find related music. Off by default; charts and genres never send anything about you", s.discoverPersonal.value) { s.discoverPersonal.set(it) }
+            SectionLabel("Privacy")
+            SwitchRow("Search suggestions", "Sends what you type to Google's suggestion service while you type. Off by default", suggest) { suggest = it; prefs.edit().putBoolean("online_suggest", it).apply() }
+            NavRow(I.Search, "Network log", "${com.sudosoc.sudoplay.data.NetLog.entries.size} requests since the app started • see exactly what leaves your phone") { onOpen("netlog") }
+            RowCard(onClick = { prefs.edit().remove("online_hist").apply(); hist = 0 }) {
+                Icon(I.DeleteSweep, null, tint = t.primary)
+                Spacer(Modifier.width(12.dp))
+                TitleSub("Clear online search history", "$hist saved searches", Modifier.weight(1f))
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

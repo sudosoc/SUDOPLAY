@@ -173,6 +173,7 @@ fun SongRow(
     val selecting = vm.sel.active
     val picked = vm.sel.has(song.id)
     val unavailable = song.online && vm.offline
+    SwipeableSong(vm, song, enabled = !selecting && !unavailable) {
     Row(
         Modifier.fillMaxWidth().graphicsLayer { alpha = if (unavailable) 0.4f else 1f }
             .background(if (picked) t.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
@@ -205,6 +206,7 @@ fun SongRow(
             if (isCur && vm.isPlaying) Icon(I.Equalizer, null, tint = t.primary, modifier = Modifier.padding(end = 4.dp))
             IconButton(onClick = { menu = true }) { Icon(I.MoreVert, "More options", tint = t.text.copy(alpha = 0.7f)) }
         }
+    }
     }
     if (menu) SongSheet(vm, song, onSelect = { vm.sel.toggle(song, pool) }, onDismiss = { menu = false }, extra = extraMenu)
 }

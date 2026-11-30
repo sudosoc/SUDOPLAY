@@ -6,4 +6,5 @@
     <string name="sc_resume_long">Resume playing</string>
     <string name="sc_car">Car mode</string>
     <string name="sc_car_long">Open car mode</string>
+    <string name="quick_channel">Opened files</string>
 </resources>
