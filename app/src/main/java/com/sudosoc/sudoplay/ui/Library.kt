@@ -81,6 +81,7 @@ fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            PillButton("Search all", I.Search) { vm.showSearch = true }
             listOf("Songs" to I.MusicNote, "Albums" to I.PhotoLibrary, "Artists" to I.Person, "Folders" to I.Folder, "Playlists" to I.QueueMusic)
                 .forEachIndexed { i, (name, icon) -> PillButton(name, icon, filled = section == i) { if (section != i) { vm.sel.clear(); vm.settings.libSection.set(i); vm.haptics.tick() } } }
         }
@@ -156,6 +157,7 @@ fun SongsTab(vm: PlayerViewModel, titled: Boolean = true) {
             Spacer(Modifier.weight(1f))
             Text("${list.size}", color = t.text.copy(alpha = 0.6f))
         }
+        if (list.isNotEmpty()) HintCard(vm.settings, Hints.LISTS, "Swipe a song sideways for quick actions. Touch and hold to select several.")
         if (vm.loading && vm.songs.isEmpty()) SkeletonList()
         else if (list.isEmpty()) {
             if (query.isBlank()) EmptyState("Nothing found on this phone yet. Add some music, then rescan.", "Rescan library") { vm.refreshLibrary() }
@@ -166,6 +168,7 @@ fun SongsTab(vm: PlayerViewModel, titled: Boolean = true) {
             LazyColumn(Modifier.fillMaxSize(), state = state) {
                 itemsIndexed(list, key = { _, s -> s.id }) { i, s -> SongRow(s, vm, onClick = { vm.play(list, i) }, pool = list) }
             }
+            JumpToPlaying(state, remember(list, vm.current?.id) { list.indexOfFirst { it.id == vm.current?.id } })
             // letters only make sense when the list is in name order
             FastScroller(state, list.size, when (sort) { 0 -> { i -> indexLetter(list.getOrNull(i)?.title.orEmpty()) }; 1 -> { i -> indexLetter(list.getOrNull(i)?.artist.orEmpty()) }; else -> null })
         }
@@ -411,6 +414,7 @@ fun ImportPlaylistDialog(vm: PlayerViewModel, onDismiss: () -> Unit, onResult: (
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var text by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var follow by remember { mutableStateOf(true) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
             val body = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }.orEmpty()
@@ -429,12 +433,16 @@ fun ImportPlaylistDialog(vm: PlayerViewModel, onDismiss: () -> Unit, onResult: (
                 )
                 OutlinedTextField(text, { text = it }, label = { Text("Link or song list") }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Playlist name (optional)") }, modifier = Modifier.fillMaxWidth())
+                if (com.sudosoc.sudoplay.online.Online.isLink(text.trim())) Row(Modifier.fillMaxWidth().clickable { follow = !follow }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(follow, { follow = it })
+                    Text("Add and download new songs automatically", style = MaterialTheme.typography.bodySmall)
+                }
                 TextButton({ picker.launch("*/*") }) { Icon(I.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("From a file (.m3u, .csv, .txt)") }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                if (text.isNotBlank()) { vm.importPlaylist(text, name.trim(), onResult); onDismiss() }
+                if (text.isNotBlank()) { vm.importPlaylist(text, name.trim(), follow, onResult); onDismiss() }
             }, enabled = text.isNotBlank()) { Text("Import") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
@@ -467,6 +475,7 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
         }
     }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var syncing by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(top = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(I.ArrowBack, null, tint = t.text) }
@@ -479,6 +488,11 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
             PillButton("Play", I.PlayArrow, filled = true) { vm.playList(list, 0) }
             PillButton("Shuffle", I.Shuffle) { vm.playList(list, 0, true) }
             if (isPl) PillButton("Add songs", I.Add) { adding = true }
+            if (detail is Detail.Pl && detail.id != FAV_ID) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val followed = com.sudosoc.sudoplay.data.SubStore.shared(ctx).get(detail.id)?.on == true
+                PillButton(if (followed) "Synced" else "Sync", I.Refresh, filled = followed) { syncing = true }
+            }
             if (onlineCount > 0) PillButton("Download $onlineCount", I.Download) { vm.downloadSongs(list) }
         }
         if (isPl && list.isNotEmpty()) Text(
@@ -517,10 +531,12 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
                     }
                 }
             }
+            JumpToPlaying(state, remember(rows, vm.current?.id) { rows.indexOfFirst { it.id == vm.current?.id } })
             // letters only where the list is in name order
             if (detail !is Detail.Pl) FastScroller(state, rows.size, if (detail is Detail.Artist || detail is Detail.Folder) { i -> indexLetter(rows.getOrNull(i)?.title.orEmpty()) } else null)
         }
     }
+    if (syncing && detail is Detail.Pl) SyncSheet(vm, detail.id) { syncing = false }
     if (adding && detail is Detail.Pl) AddSongsDialog(vm, detail.id) { adding = false }
 }
 

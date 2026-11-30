@@ -94,6 +94,12 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
         // the open album / playlist stays open when the phone is turned
         var detail by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<Detail?, String>(save = { it?.encode().orEmpty() }, restore = { Detail.decode(it) })) { mutableStateOf<Detail?>(null) }
         LaunchedEffect(tab, detail, vm.preview != null) { vm.sel.clear() }
+        LaunchedEffect(vm.wantDetail) { vm.wantDetail?.let { vm.closePreview(); detail = it; vm.wantDetail = null } }
+        LaunchedEffect(vm.wantPlaylist) {
+            val id = vm.wantPlaylist ?: return@LaunchedEffect
+            vm.wantPlaylist = null
+            if (vm.store.get(id) != null) { vm.closePreview(); detail = Detail.Pl(id) }
+        }
         LaunchedEffect(vm.wantTab) { vm.wantTab?.let { w -> if (w == 5) vm.settings.navOnline.set(true); if (w == 6) vm.settings.navDownloads.set(true); tab = w; detail = null; vm.wantTab = null } }
         val scope = rememberCoroutineScope()
         // so does the open player
@@ -139,7 +145,9 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                         androidx.compose.animation.Crossfade(shown, animationSpec = androidx.compose.animation.core.tween(160), label = "tab") { key ->
                             // each screen keeps its scroll position and typed text while you visit another one
                             screens.SaveableStateProvider(if (key == -1) "detail:$detail" else "screen:$key") {
-                            when (key) {
+                            // the screens that show what is on the phone can be pulled down to read it again
+                            val refreshable = key == -1 || key in listOf(0, 1, 2, 3, 6, 7, 8)
+                            val page: @Composable () -> Unit = { when (key) {
                                 -2 -> PermissionGate(onRequest)
                                 -3 -> vm.preview?.let { PlaylistPreviewScreen(vm, it) }
                                 -1 -> detail?.let { d -> DetailScreen(vm, d) { detail = null } }
@@ -156,7 +164,8 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                                     detail = null; vm.closePreview()
                                 })
                                 else -> SettingsTab(vm)
-                            }
+                            } }
+                            if (refreshable) RefreshBox(vm, (detail as? Detail.Pl)?.id.takeIf { key == -1 }) { page() } else page()
                             }
                         }
                     }
@@ -199,6 +208,7 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                 vm.infoSong?.let { SongInfoDialog(vm, it) { vm.infoSong = null } }
                 SongDialogs(vm)
                 vm.clipSong?.let { ClipScreen(vm, it) { vm.clipSong = null } }
+                if (vm.showSearch) SearchScreen(vm)
                 if (vm.showTools) ToolsScreen(vm)
                 vm.joiner?.let { j -> key(j) { JoinScreen(vm, j) } }
                 vm.editor?.let { e -> key(e) { AudioEditor(vm, e) } }

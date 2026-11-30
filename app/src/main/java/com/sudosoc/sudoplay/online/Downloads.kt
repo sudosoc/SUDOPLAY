@@ -221,12 +221,12 @@ object DownloadCenter {
     }
 
     /** "Download only on Wi-Fi" (Settings → Online). True = refused, and the user was told. */
-    fun blockedByWifiOnly(): Boolean {
+    fun blockedByWifiOnly(quiet: Boolean = false): Boolean {
         val wifiOnly = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getBoolean("dl_wifi_only", false)
         if (!wifiOnly) return false
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         if (!cm.isActiveNetworkMetered) return false
-        toast("Downloads are set to Wi-Fi only — connect to Wi-Fi, or turn that off in Settings → Online")
+        if (!quiet) toast("Downloads are set to Wi-Fi only — connect to Wi-Fi, or turn that off in Settings → Online")
         return true
     }
 

@@ -21,7 +21,7 @@ object YtPlaylist {
         val out = ArrayList(first.tracks)
         var token = first.next
         var guard = 0
-        while (token != null && out.size < max && guard++ < 6) {
+        while (token != null && out.size < max && guard++ < 12) {
             val body = JSONObject().put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", first.version ?: "2.20260101.00.00").put("hl", "en")))
                 .put("continuation", token).toString()
             val more = parseJson(JSONObject(get("https://www.youtube.com/youtubei/v1/browse?key=${first.key ?: ""}", body)), false)

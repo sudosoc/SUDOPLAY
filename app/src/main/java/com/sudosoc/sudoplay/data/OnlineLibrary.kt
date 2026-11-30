@@ -27,6 +27,14 @@ class OnlineEntry(
  *  - [local]: "this online song was downloaded as that MediaStore id" (so the playlist row flips from ONLINE to ON DEVICE by itself)
  */
 class OnlineLibrary(ctx: Context) {
+    companion object {
+        @Volatile private var one: OnlineLibrary? = null
+        /** Everything in the app edits the same maps, or one copy would overwrite the other. */
+        fun shared(ctx: Context): OnlineLibrary = one ?: synchronized(this) { one ?: OnlineLibrary(ctx.applicationContext).also { one = it } }
+        /** Tests start from a clean copy. */
+        internal fun forget() { one = null }
+    }
+
     private val file = File(ctx.filesDir, "onlinelib.json")
     private val entries = HashMap<Long, OnlineEntry>()
     private val local = HashMap<Long, Long>()

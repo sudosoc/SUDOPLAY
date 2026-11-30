@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- the check for new songs in followed playlists stays scheduled after a restart -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- "Set as ringtone": the user switches it on in Android's own screen -->
@@ -50,6 +52,29 @@
                 <data android:mimeType="application/ogg" />
                 <data android:mimeType="application/x-ogg" />
                 <data android:mimeType="application/flac" />
+            </intent-filter>
+            <!-- "Share" an audio (or a video, for its sound) to SUDOPLAY -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+        </activity>
+
+        <!-- "Share → SUDOPLAY" for links: play, queue, download or keep, without leaving the other app -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.SudoPlay.Popup">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
@@ -356,6 +381,11 @@
         </receiver>
 
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
+        <!-- the small "open with" player keeps going with its own notification -->
+        <service android:name=".playback.QuickPlayService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+
+        <service android:name=".online.SyncJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service android:name=".online.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
 

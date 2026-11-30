@@ -71,6 +71,7 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
                     Text(greeting.let { g -> Tr.t(g) + st.userName.value.trim().takeIf { it.isNotEmpty() }?.let { n -> if (Tr.ar) "، $n" else ", $n" }.orEmpty() }, color = t.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Text("${vm.songs.size} songs on your phone", color = t.text.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
                 }
+                IconButton({ vm.showSearch = true }) { Icon(I.Search, Tr.t("Search everything"), tint = t.text.copy(alpha = 0.75f)) }
                 IconButton({ editing = !editing }) { Icon(if (editing) I.Check else I.Edit, if (editing) "done" else "edit home", tint = if (editing) t.primary else t.text.copy(alpha = 0.75f)) }
             }
         }
@@ -84,6 +85,7 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
                 item { PillButton("Downloads", I.Download) { onTab(6) } }
             }
         }
+        item("share_tip") { HintCard(vm.settings, Hints.SHARE, "In YouTube or another app, choose Share → SUDOPLAY to play or download the link.") }
         if (vm.songs.isEmpty() && !vm.loading) item("none") { EmptyState("Your library is empty. Add music to your phone, or open Discover to find songs online.") }
         order.forEachIndexed { i, id ->
             val list = data[id].orEmpty()

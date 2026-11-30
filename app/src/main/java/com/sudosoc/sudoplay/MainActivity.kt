@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: android.content.Intent?) {
         when (i?.action) {
             ACTION_OPEN_PLAYER -> vm.requestPlayer()
+            ACTION_SEARCH_ONLINE -> i.getStringExtra(EXTRA_QUERY)?.let { vm.onlineQuery = it; vm.wantTab = 5 }
+            ACTION_PREVIEW_LINK -> i.getStringExtra(EXTRA_QUERY)?.let { vm.openPreview("", null, it) }
+            ACTION_OPEN_PLAYLIST -> i.getStringExtra(EXTRA_PLAYLIST)?.let { vm.wantPlaylist = it }
             "com.sudosoc.sudoplay.SHUFFLE_ALL" -> { vm.requestPlayer(); vm.whenReady { vm.shuffleAll() } }
             "com.sudosoc.sudoplay.RESUME" -> { vm.requestPlayer(); vm.whenReady { vm.resumeNow() } }
             "com.sudosoc.sudoplay.CAR" -> vm.carMode = true
@@ -52,7 +55,14 @@ class MainActivity : ComponentActivity() {
         startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
     }
 
-    companion object { const val ACTION_OPEN_PLAYER = "com.sudosoc.sudoplay.OPEN_PLAYER" }
+    companion object {
+        const val ACTION_OPEN_PLAYER = "com.sudosoc.sudoplay.OPEN_PLAYER"
+        const val ACTION_OPEN_PLAYLIST = "com.sudosoc.sudoplay.OPEN_PLAYLIST"
+        const val EXTRA_PLAYLIST = "playlist"
+        const val ACTION_SEARCH_ONLINE = "com.sudosoc.sudoplay.SEARCH_ONLINE"
+        const val ACTION_PREVIEW_LINK = "com.sudosoc.sudoplay.PREVIEW_LINK"
+        const val EXTRA_QUERY = "query"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

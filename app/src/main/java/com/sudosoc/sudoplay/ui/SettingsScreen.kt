@@ -50,11 +50,12 @@ import androidx.compose.ui.graphics.luminance
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.CoverStore
 
-const val APP_VERSION = "0.21.1"
+const val APP_VERSION = "0.22.0"
 
 @Composable
 fun SettingsTab(vm: PlayerViewModel) {
     var page by rememberSaveable { mutableStateOf("home") }
+    LaunchedEffect(vm.wantSettings) { vm.wantSettings?.let { page = it; vm.wantSettings = null } }
     LaunchedEffect(vm.settingsHome) { if (vm.settingsHome) { page = "home"; vm.settingsHome = false } }
 
     BackHandler(enabled = page != "home") {
@@ -65,6 +66,7 @@ fun SettingsTab(vm: PlayerViewModel) {
             "gesture_editor" -> "props"
             "hidden_folders" -> "extras"
             "netlog" -> "online"
+            "storage_downloads" -> "storage"
             else -> "home"
         }
     }
@@ -93,6 +95,8 @@ fun SettingsTab(vm: PlayerViewModel) {
         "car" -> CarPage(vm) { page = "home" }
         "online" -> OnlineSettingsPage(vm, onOpen = { page = it }) { page = "home" }
         "backup" -> BackupPage(vm) { page = "home" }
+        "storage" -> StoragePage(vm, onOpen = { page = it }) { page = "home" }
+        "storage_downloads" -> StorageDownloadsPage(vm) { page = "storage" }
         else -> HomePage(vm) { page = it }
     }
     }
@@ -237,6 +241,7 @@ internal fun HomePage(vm: PlayerViewModel, onOpen: (String) -> Unit) {
         SectionLabel("Your stuff")
         BigSection(I.LibraryMusic, "Library & files", "المكتبة", "Hidden folders, short tracks, lyrics, covers, duplicates, listening stats") { onOpen("extras") }
         BigSection(I.Search, "Online & downloads", "الأونلاين", "Downloads, Discovery, search suggestions, network log, what leaves your phone") { onOpen("online") }
+        BigSection(I.DeleteSweep, "Storage", "المساحة", "Clear the cache, or choose which downloads to delete") { onOpen("storage") }
         BigSection(I.Collections, "Backup & restore", "النسخ الاحتياطي", "Back up and restore everything in one file") { onOpen("backup") }
         SectionLabel("About")
         NavRow(I.Extension, "Report a problem", "Send me the crash log and your phone model") { reportProblem(ctx) }
@@ -288,6 +293,8 @@ internal val SETTINGS_INDEX = listOf(
     Triple("Hidden folders", "hide folder مجلد", "hidden_folders"),
     Triple("Online & downloads", "download wifi suggestions discovery تحميل أونلاين", "online"),
     Triple("Network log", "network requests privacy شبكة خصوصية", "netlog"),
+    Triple("Storage", "cache clear downloads delete space size مساحة كاش مسح تحميلات", "storage"),
+    Triple("Manage downloads", "delete downloads space مسح التحميلات", "storage_downloads"),
     Triple("Backup & restore", "backup restore export import نسخة احتياطية", "backup"),
     Triple("About SUDOPLAY", "about developer version عن", "about"),
     Triple("Report a problem", "crash bug log feedback مشكلة أعطال", "report"),

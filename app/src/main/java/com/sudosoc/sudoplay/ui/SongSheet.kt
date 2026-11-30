@@ -26,29 +26,38 @@ fun SongSheet(vm: PlayerViewModel, song: Song, onSelect: () -> Unit, onDismiss: 
         onDismiss, title = song.title, subtitle = artistLabel(song.artist),
         header = { Artwork(song, Modifier.size(52.dp), 128, 12.dp) },
     ) { close ->
-        if (!forPlayer) {
-            SheetAction(I.SkipNext, "Play next") { vm.playNext(song); toastText(ctx, "Plays next"); close() }
-            SheetAction(I.QueueMusic, "Add to queue") { vm.addToQueue(song); toastText(ctx, "Added to queue"); close() }
-        }
-        if (!external) {
-            SheetAction(if (fav) I.Favorite else I.FavoriteBorder, if (fav) "Remove from favorites" else "Add to favorites", selected = fav) {
-                vm.store.toggleFav(song.id); toastText(ctx, if (fav) "Removed from favorites" else "Added to favorites"); close()
+        var more by remember { mutableStateOf(false) }
+        val phoneFile = !song.online && !external
+        // the things done every day, side by side
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (!forPlayer) {
+                QuickAction(I.SkipNext, "Play next", true) { vm.playNext(song); toastText(ctx, "Plays next"); close() }
+                QuickAction(I.QueueMusic, "Queue", true) { vm.addToQueue(song); toastText(ctx, "Added to queue"); close() }
             }
-            SheetAction(I.PlaylistAdd, "Add to playlist…") { close(); vm.playlistTarget = song }
+            if (!external) {
+                QuickAction(if (fav) I.Favorite else I.FavoriteBorder, "Favorite", true) {
+                    vm.store.toggleFav(song.id); toastText(ctx, if (fav) "Removed from favorites" else "Added to favorites"); close()
+                }
+                QuickAction(I.PlaylistAdd, "Playlist", true) { close(); vm.playlistTarget = song }
+            }
+            if (phoneFile) QuickAction(I.Share, "Share", true) { shareSong(ctx, song); close() }
         }
         if (song.online) SheetAction(I.Download, "Download") { vm.downloadSongs(listOf(song)); close() }
-        if (!forPlayer) SheetAction(I.SelectAll, "Select") { close(); onSelect() }
-        if (!song.online && !external) {
-            SheetAction(I.Share, "Share") { shareSong(ctx, song); close() }
-            SheetAction(I.Info, "Song info") { close(); vm.infoSong = song }
-            SheetAction(I.ContentCut, "Audio editor") { close(); vm.openEditor(song, false) }
-            SheetAction(I.Notifications, "Set as ringtone…") { close(); vm.openEditor(song, true) }
-            SheetAction(I.Movie, "Make video clip") { close(); vm.clipSong = song }
-            SheetAction(I.Search, "Find online") { vm.findOnline(song); close() }
-            SheetAction(I.Edit, "Edit details…") { close(); vm.editSong = song }
-            SheetAction(I.Delete, "Delete from phone", danger = true) { close(); vm.deleteAsk = listOf(song) }
-        }
+        if (phoneFile) SheetAction(I.ContentCut, "Audio editor") { close(); vm.openEditor(song, false) }
         extra?.invoke(this, close)
+        val rest = !forPlayer || phoneFile
+        if (rest && !more) SheetAction(I.MoreVert, "More…") { more = true }
+        if (more) {
+            if (!forPlayer) SheetAction(I.SelectAll, "Select") { close(); onSelect() }
+            if (phoneFile) {
+                SheetAction(I.Notifications, "Set as ringtone…") { close(); vm.openEditor(song, true) }
+                SheetAction(I.Info, "Song info") { close(); vm.infoSong = song }
+                SheetAction(I.Edit, "Edit details…") { close(); vm.editSong = song }
+                SheetAction(I.Movie, "Make video clip") { close(); vm.clipSong = song }
+                SheetAction(I.Search, "Find online") { vm.findOnline(song); close() }
+                SheetAction(I.Delete, "Delete from phone", danger = true) { close(); vm.deleteAsk = listOf(song) }
+            }
+        }
     }
 }
 

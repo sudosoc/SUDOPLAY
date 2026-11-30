@@ -50,6 +50,17 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 - Downloads on Android 8/9 go to the shared Music folder; retry looks the song up again; delete/rename asks Android for permission
 - "All files access" is no longer requested
 
+## v0.22.0
+- Share → SUDOPLAY: a YouTube (or other) link opens a small window to play, queue, download or add to a playlist; a playlist link can be added and followed. Audio and video files can be shared to the small player too
+- Followed playlists: new songs are added automatically (about twice a day and on opening the app) and optionally downloaded; songs already on the phone are not downloaded again, and nothing is ever removed. Spotify links show only about the first 100 songs
+- Song rows: swipe right / left for configurable actions; "jump to the playing song" in long lists; pull to refresh
+- One search for songs, artists, albums, playlists and settings, with online search on request
+- Queue shows the time left and the end time; shorter song menu with a "More" section
+- "Open with" player: keeps playing in the background with its own notification, waveform seeking, skip silence, remembered speed
+- Audio editor: noise removal (light / medium / strong) for steady background noise in recordings
+- Storage page: clear caches separately, or choose which downloaded and saved files to delete
+- Less common settings moved under "Advanced"; one-time tips for gestures and tools
+
 ## v0.21.1
 - Tapping the Settings tab again goes back to the main settings page
 - Settings section titles are shown in Arabic

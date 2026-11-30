@@ -77,20 +77,8 @@ fun PlayerViewModel.localMatch(item: com.sudosoc.sudoplay.online.OnlineItem, ext
     listOfNotNull(extra, item.url.takeIf { it.isNotBlank() }?.let { com.sudosoc.sudoplay.online.Online.idFor(it) }).forEach { id ->
         olib.localFor(id)?.let { l -> byId[l] }?.let { return it }
     }
-    if (rawSongs !== matchSrc) {
-        matchIdx.clear(); rawSongs.forEach { matchIdx.getOrPut(normTitle(it.title)) { ArrayList() }.add(it) }; matchSrc = rawSongs
-    }
-    val artist = lyricArtist(item.subtitle.substringBefore(" • "))
-    val key = normTitle(lyricTitle(item.title, artist))
-    if (key.length < 3) return null
-    val at = com.sudosoc.sudoplay.online.OnlineMatch.tokens(artist)
-    val dur = item.durationSec
-    val hit = matchIdx[key]?.firstOrNull { c ->
-        val ca = com.sudosoc.sudoplay.online.OnlineMatch.tokens(c.artist)
-        val artistOk = at.isEmpty() || c.artist.isBlank() || c.artist.equals("<unknown>", true) || ca.any { it in at }
-        val durOk = dur <= 0 || c.durationMs <= 0 || kotlin.math.abs(c.durationMs / 1000 - dur) <= 6
-        artistOk && durOk
-    } ?: return null
+    val index = matchIndex?.takeIf { matchSrc === rawSongs } ?: com.sudosoc.sudoplay.online.LibraryMatch(rawSongs).also { matchIndex = it; matchSrc = rawSongs }
+    val hit = index.find(item.title, item.subtitle, item.durationSec) ?: return null
     // remember the link, so rows show "on this phone" and it keeps working even if the library is rescanned
     if (item.url.isNotBlank()) olib.mapLocal(com.sudosoc.sudoplay.online.Online.idFor(item.url), hit.id)
     if (extra != null && extra < 0) olib.mapLocal(extra, hit.id)
@@ -260,12 +248,7 @@ fun PlayerViewModel.openPreview(title: String, thumb: String?, url: String) {
 
 fun PlayerViewModel.closePreview() { preview = null }
 
-internal fun PlayerViewModel.entryOf(t: com.sudosoc.sudoplay.online.ImpTrack): com.sudosoc.sudoplay.data.OnlineEntry {
-    val key = if (t.url.isNotBlank()) t.url else "search:" + (t.artist + "|" + t.title).lowercase().replace(Regex("\\s+"), " ").trim()
-    return com.sudosoc.sudoplay.data.OnlineEntry(com.sudosoc.sudoplay.online.Online.idFor(key), t.kind?.name ?: "Link", t.title, t.artist, t.thumb, t.durationSec, t.url)
-}
-
-fun PlayerViewModel.previewId(t: com.sudosoc.sudoplay.online.ImpTrack): Long = entryOf(t).id
+fun PlayerViewModel.previewId(t: com.sudosoc.sudoplay.online.ImpTrack): Long = com.sudosoc.sudoplay.online.entryOf(t).id
 
 /** An online search result as a song that can be ticked, queued, favourited or put in a playlist. Folders / blank links give null. */
 fun PlayerViewModel.songForOnline(item: com.sudosoc.sudoplay.online.OnlineItem): Song? {
@@ -277,16 +260,18 @@ fun PlayerViewModel.songForOnline(item: com.sudosoc.sudoplay.online.OnlineItem):
 
 /** The previewed songs as playable entries (only now are they remembered by the app; no playlist is created). */
 fun PlayerViewModel.previewSongs(p: PlaylistPreview): List<Song> {
-    val es = p.tracks.map(::entryOf); olib.putAll(es)
+    val es = p.tracks.map { com.sudosoc.sudoplay.online.entryOf(it) }; olib.putAll(es)
     return es.mapNotNull { entrySong(it.id) }.distinctBy { it.id }
 }
 
 /** "Add to my playlists": only when the user asks for it. */
 fun PlayerViewModel.previewAdd(p: PlaylistPreview) {
     if (p.added) return
-    val es = p.tracks.map(::entryOf); olib.putAll(es)
+    val es = p.tracks.map { com.sudosoc.sudoplay.online.entryOf(it) }; olib.putAll(es)
     val pl = store.create(p.title.ifBlank { "Playlist" })
     store.addSongs(pl.id, es.map { it.id })
+    // a playlist opened from a link can follow it
+    if (p.url.isNotBlank()) com.sudosoc.sudoplay.online.PlaylistSync.link(ctx, pl.id, p.url, es.map { it.id }.toSet(), download = false)
     p.added = true
     android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t("Added “${pl.name}” to your playlists"), android.widget.Toast.LENGTH_SHORT).show()
 }
@@ -303,10 +288,10 @@ fun PlayerViewModel.saveTracksAsPlaylist(name: String, tracks: List<com.sudosoc.
     return p.name
 }
 
-internal fun PlayerViewModel.lyricArtist(a: String) = a.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").replace(Regex("""VEVO$""", RegexOption.IGNORE_CASE), "").trim()
+internal fun lyricArtist(a: String) = a.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").replace(Regex("""VEVO$""", RegexOption.IGNORE_CASE), "").trim()
 
 /** "Artist - Song (Official Video)" → "Song" when the left part is the artist. */
-internal fun PlayerViewModel.lyricTitle(title: String, artist: String): String {
+internal fun lyricTitle(title: String, artist: String): String {
     val m = Regex("""\s[-–—]\s""").find(title) ?: return title
     val l = title.substring(0, m.range.first); val r = title.substring(m.range.last + 1)
     val at = com.sudosoc.sudoplay.online.OnlineMatch.tokens(artist)

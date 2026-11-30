@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -52,6 +53,8 @@ import com.sudosoc.sudoplay.playback.FxParams
 import com.sudosoc.sudoplay.playback.FxProcessor
 import com.sudosoc.sudoplay.playback.VocalCutProcessor
 import com.sudosoc.sudoplay.playback.WaveDetail
+import com.sudosoc.sudoplay.playback.DenoiseProcessor
+import com.sudosoc.sudoplay.playback.Denoiser
 import kotlinx.coroutines.delay
 import kotlin.math.log10
 import kotlin.math.roundToInt
@@ -60,11 +63,11 @@ import kotlin.math.roundToInt
 fun fmtFine(ms: Long): String = "%d:%02d.%d".format(ms / 60_000, ms / 1000 % 60, ms % 1000 / 100)
 
 /** A player of its own for listening to the edit with the same processing that will be written into the file. */
-private fun previewPlayer(ctx: Context, params: FxParams, vocal: java.util.concurrent.atomic.AtomicBoolean): ExoPlayer {
+private fun previewPlayer(ctx: Context, params: FxParams, vocal: java.util.concurrent.atomic.AtomicBoolean, noise: java.util.concurrent.atomic.AtomicInteger): ExoPlayer {
     val renderers = object : DefaultRenderersFactory(ctx) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
             DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(
-                VocalCutProcessor { vocal.get() }, FxProcessor(analyse = false, params = params).also { it.fixedGain = 1f },
+                DenoiseProcessor { noise.get() }, VocalCutProcessor { vocal.get() }, FxProcessor(analyse = false, params = params).also { it.fixedGain = 1f },
             )).build()
     }
     return ExoPlayer.Builder(ctx, renderers)
@@ -89,7 +92,8 @@ fun AudioEditor(vm: PlayerViewModel, edit: AudioEdit) {
     val spec = edit.spec
     val params = remember(edit) { FxParams() }
     val vocal = remember(edit) { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val player = remember(edit) { previewPlayer(ctx, params, vocal) }
+    val noise = remember(edit) { java.util.concurrent.atomic.AtomicInteger(0) }
+    val player = remember(edit) { previewPlayer(ctx, params, vocal, noise) }
     var playing by remember { mutableStateOf(false) }
     var head by remember(edit) { mutableLongStateOf(spec.startMs) }        // position in the original song
     var loaded by remember(edit) { mutableStateOf<List<Pair<Long, Long>>>(emptyList()) }
@@ -142,7 +146,7 @@ fun AudioEditor(vm: PlayerViewModel, edit: AudioEdit) {
         if (loaded == parts() && loaded.any { ms >= it.first && ms < it.second }) seekSource(ms) else player.pause()
     }
     // everything follows the controls while it plays
-    LaunchedEffect(sound.fx, sound.vocalCut) { params.set(sound.fx); vocal.set(sound.vocalCut) }
+    LaunchedEffect(sound.fx, sound.vocalCut, sound.denoise) { params.set(sound.fx); vocal.set(sound.vocalCut); noise.set(sound.denoise) }
     LaunchedEffect(sound.speed, sound.pitchSemi, sound.vinyl) { player.playbackParameters = PlaybackParameters(sound.speed, sound.pitchRatio()) }
     LaunchedEffect(loop) { player.repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
     // the cut moved: carry on from the new beginning
@@ -224,6 +228,11 @@ fun AudioEditor(vm: PlayerViewModel, edit: AudioEdit) {
         }
 
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HintCard(vm.settings, Hints.EDITOR, "The original file stays untouched until you press Save. Play to hear every change first.", Modifier.layout { m, c ->
+                // line up with the page, which already has side padding
+                val p = m.measure(c.copy(minWidth = c.maxWidth + 32.dp.roundToPx(), maxWidth = c.maxWidth + 32.dp.roundToPx()))
+                layout(c.maxWidth, p.height) { p.place(-16.dp.roundToPx(), 0) }
+            })
             when (tool) {
                 Tool.Cut -> CutPage(edit, head) { edit.commit() }
                 Tool.Styles -> StylesPage(spec) { edit.commit(); edit.spec = it; edit.commit(); original = false }
@@ -231,6 +240,11 @@ fun AudioEditor(vm: PlayerViewModel, edit: AudioEdit) {
                 Tool.Volume -> VolumePage(edit) { edit.spec = it }
                 Tool.Eq -> EqPage(spec.fx) { edit.spec = spec.copy(fx = it) }
                 Tool.Effects -> {
+                    Text("Noise removal", color = t.text, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Denoiser.LEVELS.forEachIndexed { i, name -> EditChip(name, spec.denoise == i) { edit.spec = spec.copy(denoise = i) } }
+                    }
+                    if (spec.denoise > 0) Hint("For recordings and voice notes: lowers a steady fan, hiss or hum. On music it can eat soft notes.")
                     EditSwitch("Remove vocals (karaoke)", spec.vocalCut) { edit.spec = spec.copy(vocalCut = it) }
                     if (spec.vocalCut) Hint("Works on stereo songs where the singer is in the middle. How well it works differs from song to song.")
                     EditSwitch("Play backwards", spec.reverse) { edit.spec = spec.copy(reverse = it) }

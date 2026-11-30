@@ -76,7 +76,6 @@ internal fun ExtrasPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBack: (
 
         SectionLabel("Plays & history")
         NavRow(I.Whatshot, "Your stats", "Listening time, top tracks, artists and albums") { onOpen("stats") }
-        SwitchRow("Count plays", "Feeds Recently played / Most played / Never played / Mix", s.countPlays.value) { s.countPlays.set(it) }
         var askClear by remember { mutableStateOf(false) }
         if (askClear) AlertDialog(
             onDismissRequest = { askClear = false }, title = { Text("Clear play history?") },
@@ -84,10 +83,13 @@ internal fun ExtrasPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBack: (
             confirmButton = { TextButton({ vm.clearHistory(); askClear = false }) { Text("Clear") } },
             dismissButton = { TextButton({ askClear = false }) { Text("Cancel") } },
         )
-        RowCard(onClick = { askClear = true }) {
-            Icon(I.DeleteSweep, null, tint = t.primary)
-            Spacer(Modifier.width(12.dp))
-            TitleSub("Clear play history", "Resets play counts and the recent list", Modifier.weight(1f))
+        Advanced {
+            SwitchRow("Count plays", "Feeds Recently played / Most played / Never played / Mix", s.countPlays.value) { s.countPlays.set(it) }
+            RowCard(onClick = { askClear = true }) {
+                Icon(I.DeleteSweep, null, tint = t.primary)
+                Spacer(Modifier.width(12.dp))
+                TitleSub("Clear play history", "Resets play counts and the recent list", Modifier.weight(1f))
+            }
         }
         NavRow(I.Search, "Duplicate finder", "Finds the same song stored twice") { onOpen("dupes") }
         RowCard {
@@ -163,12 +165,6 @@ internal fun PropertiesPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBac
         SwitchRow("Double-tap to play / pause", "Double-tap anywhere on the player page", s.doubleTap.value) { s.doubleTap.set(it) }
         SwitchRow("Swipe gestures", "Horizontal swipes on the player page", s.swipe.value) { s.swipe.set(it) }
         SwitchRow("Long-press and drag to seek", "Hold, then drag left or right", s.scrub.value) { s.scrub.set(it) }
-        SliderRow(
-            "Seek sensitivity", "${s.scrubSeconds.value}s per full swipe", s.scrubSeconds.value.toFloat(), 30f..300f, steps = 8,
-        ) { s.scrubSeconds.set((it / 15).toInt() * 15) }
-
-        SectionLabel("Feedback")
-        SwitchRow("Gesture icon", "The badge shown on double-tap and swipes. Off keeps only the rubber stretch", s.gestureIcon.value) { s.gestureIcon.set(it) }
 
         SectionLabel("Vibration")
         RowCard {
@@ -192,10 +188,22 @@ internal fun PropertiesPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBac
                 }
             }
         }
-        RowCard(onClick = { vm.haptics.test(s.hapticLevel.value.coerceAtLeast(1)) }) {
-            Icon(I.Whatshot, null, tint = t.primary)
+        val ctx = LocalContext.current
+        RowCard(onClick = { Hints.showAgain(s); toastText(ctx, "The tips will show again") }) {
+            Icon(I.AutoAwesome, null, tint = t.primary)
             Spacer(Modifier.width(12.dp))
-            TitleSub("Test vibration", "Plays one tap at the selected strength", Modifier.weight(1f))
+            TitleSub("Show the tips again", "The short tips about gestures and tools", Modifier.weight(1f))
+        }
+        Advanced {
+            SliderRow(
+                "Seek sensitivity", "${s.scrubSeconds.value}s per full swipe", s.scrubSeconds.value.toFloat(), 30f..300f, steps = 8,
+            ) { s.scrubSeconds.set((it / 15).toInt() * 15) }
+            SwitchRow("Gesture icon", "The badge shown on double-tap and swipes. Off keeps only the rubber stretch", s.gestureIcon.value) { s.gestureIcon.set(it) }
+            RowCard(onClick = { vm.haptics.test(s.hapticLevel.value.coerceAtLeast(1)) }) {
+                Icon(I.Whatshot, null, tint = t.primary)
+                Spacer(Modifier.width(12.dp))
+                TitleSub("Test vibration", "Plays one tap at the selected strength", Modifier.weight(1f))
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

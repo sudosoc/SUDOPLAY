@@ -44,3 +44,4 @@ val I.Forward10: ImageVector @Composable get() = styled(Icons.Rounded.Forward10,
 val I.KeyboardTab: ImageVector @Composable get() = styled(Icons.Rounded.KeyboardTab, Icons.Filled.KeyboardTab, Icons.Outlined.KeyboardTab, Icons.Sharp.KeyboardTab, Icons.TwoTone.KeyboardTab)
 val I.OpenInNew: ImageVector @Composable get() = styled(Icons.Rounded.OpenInNew, Icons.Filled.OpenInNew, Icons.Outlined.OpenInNew, Icons.Sharp.OpenInNew, Icons.TwoTone.OpenInNew)
 val I.SaveAlt: ImageVector @Composable get() = styled(Icons.Rounded.SaveAlt, Icons.Filled.SaveAlt, Icons.Outlined.SaveAlt, Icons.Sharp.SaveAlt, Icons.TwoTone.SaveAlt)
+val I.FastForward: ImageVector @Composable get() = styled(Icons.Rounded.FastForward, Icons.Filled.FastForward, Icons.Outlined.FastForward, Icons.Sharp.FastForward, Icons.TwoTone.FastForward)

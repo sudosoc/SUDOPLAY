@@ -69,6 +69,11 @@ class AppSettings(prefs: SharedPreferences) {
     val btnSleep = BoolSetting(prefs, "b_sleep", true)
 
     val gestureIcon = BoolSetting(prefs, "g_icon", true)
+    /** Tips already dismissed (ids from Hints). */
+    val hintsSeen = StringSetting(prefs, "hints_seen", "")
+    /** Swiping a song in a list (ids from RowSwipe). */
+    val rowSwipeRight = StringSetting(prefs, "row_swipe_r", "next")
+    val rowSwipeLeft = StringSetting(prefs, "row_swipe_l", "fav")
 
     // Gesture editor: which action each gesture performs (ids from GestureActions)
     val gDtL = StringSetting(prefs, "ga_dt_l", "playpause")
