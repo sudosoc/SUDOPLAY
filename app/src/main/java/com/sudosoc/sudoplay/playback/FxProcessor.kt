@@ -66,7 +66,7 @@ object FxBus {
         pOn = s.pOn; pf = s.pf.toIntArray(); pg = s.pg.toIntArray(); pq = s.pq.toIntArray(); pt = s.pt.toIntArray(); pe = s.pe.toBooleanArray()
         pPre = if (s.pAuto && s.pOn) 10.0.pow(-com.sudosoc.sudoplay.data.Biquad.peakBoostDb(s) / 20.0).toFloat() else 1f
         limiter = s.limiter; pVersion++
-        balance = s.balance / 100f; swap = s.swapCh; compOn = s.compOn; compAmt = s.compAmt / 100f
+        balance = if (s.balOn) s.balance / 100f else 0f; swap = s.balOn && s.swapCh; compOn = s.compOn; compAmt = s.compAmt / 100f
     }
 }
 

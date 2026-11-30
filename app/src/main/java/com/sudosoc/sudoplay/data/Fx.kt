@@ -39,6 +39,12 @@ data class FxState(
     val pe: List<Boolean> = DEFAULT_PE,    // band switched on
     val pAuto: Boolean = true,             // lower the level by the biggest boost so the EQ never clips
     val limiter: Boolean = true,           // soft limiter on the output
+    // every section has its own switch: turning one off keeps its values and leaves the others alone
+    val devOn: Boolean = true,             // the phone's graphic EQ (levels)
+    val preOn: Boolean = true,
+    val bassOn: Boolean = true,
+    val loudOn: Boolean = true,
+    val balOn: Boolean = true,             // balance + channel swap
     val preset: String = "",
 ) {
     /** Copy with band [i] changed; unspecified values stay. */
@@ -60,6 +66,7 @@ data class FxState(
         put("bal", balance); put("swap", swapCh); put("cOn", compOn); put("cAmt", compAmt)
         put("pOn", pOn); put("pf10", JSONArray(pf)); put("pg10", JSONArray(pg)); put("pq10", JSONArray(pq)); put("pt10", JSONArray(pt)); put("pe10", JSONArray(pe))
         put("pAuto", pAuto); put("lim", limiter)
+        put("dOn", devOn); put("preOn", preOn); put("bOn", bassOn); put("lOn", loudOn); put("balOn", balOn)
         put("preset", preset)
     }.toString()
 
@@ -86,6 +93,8 @@ data class FxState(
                 pOn = o.optBoolean("pOn"), pf = DEFAULT_PF, pg = DEFAULT_PG, pq = DEFAULT_PQ,
                 pt = ints(o.optJSONArray("pt10"), DEFAULT_PT), pe = bools(o.optJSONArray("pe10"), DEFAULT_PE),
                 pAuto = o.optBoolean("pAuto", true), limiter = o.optBoolean("lim", true),
+                devOn = o.optBoolean("dOn", true), preOn = o.optBoolean("preOn", true), bassOn = o.optBoolean("bOn", true),
+                loudOn = o.optBoolean("lOn", true), balOn = o.optBoolean("balOn", true),
                 preset = o.optString("preset", ""),
             ).let { st ->
                 if (o.has("pf10")) st.copy(pf = ints(o.optJSONArray("pf10"), DEFAULT_PF), pg = ints(o.optJSONArray("pg10"), DEFAULT_PG), pq = ints(o.optJSONArray("pq10"), DEFAULT_PQ))
@@ -122,6 +131,13 @@ object FxScenes {
         FxScene("Headphone Space", "Flat") { it.copy(virtOn = true, virt = 700, virtMode = 1, widthOn = true, width = 140, reverbOn = true, room = 30, reverbMix = 15) },
         FxScene("Low Volume", "Late night") { it.copy(loud = 450, preamp = -20) },
         FxScene("Night Mode", "Late night") { it.copy(compOn = true, compAmt = 70, loud = 200) },
+        FxScene("Quran Mosque", "Quran") { it.copy(reverbOn = true, room = 80, damp = 40, reverbMix = 24, preamp = -20) },
+        FxScene("Quran Clear", "Speech") { it.copy(loud = 200, compOn = true, compAmt = 35) },
+        FxScene("Car", "Car") { it.copy(bass = 450, loud = 350, widthOn = true, width = 120, preamp = -30) },
+        FxScene("Club", "Electronic") { it.copy(bass = 800, reverbOn = true, room = 55, damp = 50, reverbMix = 18, preamp = -40) },
+        FxScene("Live Stage", "Rock") { it.copy(reverbOn = true, room = 58, damp = 35, reverbMix = 24, widthOn = true, width = 135, preamp = -20) },
+        FxScene("Podcast", "Speech") { it.copy(compOn = true, compAmt = 45, widthOn = true, width = 0) },
+        FxScene("Dream", "Soft highs") { it.copy(reverbOn = true, room = 85, damp = 55, reverbMix = 48, echoOn = true, echoMs = 420, echoFb = 40, echoMix = 18, preamp = -40) },
     )
 
     fun apply(scene: FxScene, bands: Int, maxMb: Int): FxState =
@@ -168,5 +184,19 @@ object ParamPresets {
         ParamPreset("Rock", "Meaty low-mids, bright top", listOf(3.5, 3.0, 1.5, -0.5, -1.5, 0.0, 2.0, 3.5, 4.0, 4.0)),
         ParamPreset("Acoustic", "Natural guitars and strings", listOf(2.0, 1.5, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 2.0, 1.0)),
         ParamPreset("Electronic", "Sub bass and sparkle", listOf(6.0, 5.0, 1.5, 0.0, -1.5, 0.0, 1.0, 3.0, 4.5, 4.0)),
+        ParamPreset("Deep bass", "Sub bass only, mids untouched", listOf(7.5, 5.5, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        ParamPreset("Bass cut", "Less boom", listOf(-6.0, -5.0, -3.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        ParamPreset("Pop", "Forward vocals, light bass", listOf(-1.0, 1.0, 2.5, 3.0, 2.0, 0.5, -0.5, 0.0, 1.0, 1.5)),
+        ParamPreset("Classical", "Wide and natural", listOf(3.0, 2.5, 1.5, 0.5, -0.5, -0.5, 0.0, 1.5, 2.5, 3.0)),
+        ParamPreset("Jazz", "Round bass, silky top", listOf(3.0, 2.0, 1.0, 1.5, -1.0, -1.0, 0.0, 1.0, 2.0, 2.5)),
+        ParamPreset("R&B", "Big low end, smooth mids", listOf(4.5, 5.5, 3.5, 1.0, -1.5, -1.0, 1.0, 1.5, 2.0, 2.5)),
+        ParamPreset("Arabic / Tarab", "Warm voices, oud and strings", listOf(1.0, 1.5, 1.5, 2.0, 2.0, 1.5, 2.0, 1.5, 0.5, 0.0)),
+        ParamPreset("Shaabi", "Tabla punch and bright keys", listOf(4.0, 5.0, 3.0, 0.0, -0.5, 1.0, 2.5, 3.0, 2.0, 1.0)),
+        ParamPreset("Podcast", "Clear talk", listOf(-6.0, -4.0, -1.0, 1.0, 2.0, 2.5, 3.0, 2.0, 0.0, -3.0), highPassHz = 80),
+        ParamPreset("Car", "Cuts road boom, adds detail", listOf(2.0, 3.0, 0.0, -2.0, -1.0, 0.5, 1.5, 3.0, 3.5, 3.0)),
+        ParamPreset("Headphones", "Gentle smile curve", listOf(3.5, 3.0, 1.0, -0.5, -1.0, 0.0, 1.0, 2.0, 2.5, 1.5)),
+        ParamPreset("Earbuds", "Fills the missing low end", listOf(6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.5, 1.0, 2.0, 2.0)),
+        ParamPreset("Old recording", "Cleans hiss and rumble", listOf(-4.0, -2.0, 1.0, 1.5, 1.0, 1.0, 1.0, -1.0, -4.0, -6.0), highPassHz = 50, lowPassHz = 10000),
+        ParamPreset("Telephone", "Narrow band effect", listOf(0.0, 0.0, 0.0, 0.0, 2.0, 4.0, 3.0, 0.0, 0.0, 0.0), highPassHz = 400, lowPassHz = 3500),
     )
 }

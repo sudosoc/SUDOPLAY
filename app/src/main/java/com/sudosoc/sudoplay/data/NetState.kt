@@ -21,7 +21,7 @@ object NetState {
         check()
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { online = true }
+                override fun onAvailable(network: Network) { online = true; com.sudosoc.sudoplay.playback.ArtLoader.retryFailed() }
                 override fun onLost(network: Network) { check() }
                 override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) { online = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
             })

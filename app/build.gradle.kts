@@ -12,8 +12,8 @@ android {
         applicationId = "com.sudosoc.sudoplay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.17.1"
+        versionCode = 23
+        versionName = "0.18.0"
     }
 
     buildTypes {

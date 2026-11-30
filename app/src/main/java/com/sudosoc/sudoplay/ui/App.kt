@@ -105,6 +105,13 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
             }
         }
 
+        val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        val systemAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) {
+            vm.systemRequestResult(it.resultCode == android.app.Activity.RESULT_OK)
+        }
+        LaunchedEffect(vm.systemRequest) {
+            vm.systemRequest?.let { r -> vm.systemRequestShown(); systemAsk.launch(androidx.activity.result.IntentSenderRequest.Builder(r.sender).build()) }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             sheet.heightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
@@ -118,8 +125,10 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                 val body: @Composable ColumnScope.() -> Unit = {
                     if (vm.offline) OfflineBanner()
                     Box(Modifier.weight(1f)) {
-                        val shown = if (!granted) -2 else if (vm.preview != null) -3 else if (detail != null) -1 else cur
+                        val shown = if (!granted && cur != 4 && cur != 5) -2 else if (vm.preview != null) -3 else if (detail != null) -1 else cur
                         androidx.compose.animation.Crossfade(shown, animationSpec = androidx.compose.animation.core.tween(160), label = "tab") { key ->
+                            // each screen keeps its scroll position and typed text while you visit another one
+                            screens.SaveableStateProvider(if (key == -1) "detail:$detail" else "screen:$key") {
                             when (key) {
                                 -2 -> PermissionGate(onRequest)
                                 -3 -> vm.preview?.let { PlaylistPreviewScreen(vm, it) }
@@ -133,9 +142,11 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                                 7 -> HomeTab(vm, onTab = { tab = it; detail = null; vm.closePreview() })
                                 else -> SettingsTab(vm)
                             }
+                            }
                         }
                     }
                     UndoHost(vm.undo)
+                    if (vm.onlineBusy != null) LoadingBar { vm.cancelOnline() }
                     SelectionBar(vm)
                     if (vm.current != null) MiniPlayer(vm, sheet)
                 }
@@ -149,6 +160,8 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                     if (vm.wantPlayer && vm.current != null) { sheet.open(); vm.playerOpened() }
                 }
                 // Later-registered BackHandlers win, so Now Playing is declared last.
+                // back from any tab returns to the first one instead of leaving the app
+                BackHandler(enabled = cur != tabs.first().index) { tab = tabs.first().index }
                 BackHandler(enabled = detail != null) { detail = null }
                 BackHandler(enabled = vm.preview != null) { vm.closePreview() }
                 BackHandler(enabled = vm.sel.active) { vm.sel.clear() }
@@ -188,9 +201,9 @@ private fun NavBar(tabs: List<Tab>, selected: Int, vertical: Boolean, onSelect: 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(tb.icon, tb.label, tint = if (on) t.primary else t.text.copy(alpha = 0.6f))
-            // many tabs → smaller labels that never wrap onto a second line
-            Text(
-                tb.label, color = if (on) t.primary else t.text.copy(alpha = 0.6f), fontSize = if (tabs.size >= 8) 8.sp else if (tabs.size >= 6) 9.sp else 11.sp,
+            // many tabs → only the selected one is named, so the label stays readable
+            if (tabs.size <= 6 || on) Text(
+                tb.label, color = if (on) t.primary else t.text.copy(alpha = 0.6f), fontSize = if (tabs.size >= 6) 10.sp else 11.sp,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
             )
         }
@@ -205,6 +218,18 @@ private fun NavBar(tabs: List<Tab>, selected: Int, vertical: Boolean, onSelect: 
             Modifier.padding(horizontal = 10.dp, vertical = 8.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(26.dp)).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
         ) { tabs.forEach { items(it) } }
+    }
+}
+
+/** Shown while a song is being fetched, so the wait is visible from every screen and can be stopped. */
+@Composable
+private fun LoadingBar(onCancel: () -> Unit) {
+    val t = LocalSudo.current
+    Row(Modifier.padding(horizontal = 10.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(18.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = t.primary, strokeWidth = 2.dp)
+        Spacer(Modifier.width(10.dp))
+        Text("Loading the song…", color = t.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onCancel) { Text("Cancel", color = t.primary) }
     }
 }
 

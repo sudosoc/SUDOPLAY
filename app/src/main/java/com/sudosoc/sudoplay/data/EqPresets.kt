@@ -13,6 +13,17 @@ object EqPresets {
         "Electronic" to listOf(.8f, .4f, 0f, .3f, .7f),
         "Classical" to listOf(.5f, .3f, -.2f, .2f, .5f),
         "Late night" to listOf(-.3f, 0f, .2f, 0f, -.3f),
+        "Deep bass" to listOf(1f, .5f, 0f, 0f, 0f),
+        "Bass cut" to listOf(-.8f, -.5f, 0f, 0f, 0f),
+        "Hip-hop" to listOf(.9f, .6f, -.1f, .2f, .4f),
+        "Jazz" to listOf(.4f, .2f, -.1f, .2f, .4f),
+        "Acoustic" to listOf(.3f, .1f, .2f, .35f, .3f),
+        "Speech" to listOf(-.7f, .1f, .8f, .4f, -.5f),
+        "Quran" to listOf(-.5f, .2f, .6f, .5f, -.4f),
+        "Tarab" to listOf(.2f, .3f, .4f, .3f, 0f),
+        "Car" to listOf(.5f, -.2f, 0f, .4f, .6f),
+        "Soft highs" to listOf(0f, 0f, 0f, -.4f, -.7f),
+        "Mid boost" to listOf(-.2f, .3f, .8f, .3f, -.2f),
     )
 
     fun levels(name: String, bands: Int, maxMb: Int): List<Int> {

@@ -58,7 +58,7 @@ fun DownloadsTab(vm: PlayerViewModel) {
                         Text(if (jobs.any { it.active }) "In progress" else "Finished", color = t.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         if (jobs.count { it.active } >= 2) TextButton({ jobs.filter { it.active }.forEach { DownloadCenter.cancel(it) } }) { Text("Cancel all") }
                         if (jobs.any { it.state == "Failed" }) TextButton({
-                            jobs.filter { it.state == "Failed" }.forEach { j -> DownloadCenter.jobs.remove(j); DownloadCenter.enqueue(j.title, j.artist, j.option, j.playlistId, null, j.origIds) }
+                            jobs.filter { it.state == "Failed" }.forEach { DownloadCenter.retry(it) }
                         }) { Text("Retry failed") }
                         if (jobs.any { !it.active }) TextButton({ DownloadCenter.clearFinished() }) { Text("Clear") }
                     }
@@ -77,7 +77,7 @@ fun DownloadsTab(vm: PlayerViewModel) {
                                 )
                             }
                         }
-                        if (j.state == "Failed") IconButton({ DownloadCenter.jobs.remove(j); DownloadCenter.enqueue(j.title, j.artist, j.option, j.playlistId, null, j.origIds) }) { Icon(I.Refresh, "retry", tint = t.primary) }
+                        if (j.state == "Failed") IconButton({ DownloadCenter.retry(j) }) { Icon(I.Refresh, "retry", tint = t.primary) }
                         if (j.active) IconButton({ DownloadCenter.cancel(j) }) { Icon(I.Close, null, tint = t.text.copy(alpha = 0.7f)) }
                     }
                 }
@@ -104,7 +104,7 @@ fun DownloadsTab(vm: PlayerViewModel) {
                 TextButton({
                     confirmDelete = null
                     vm.deleteDownloads(del) { n ->
-                        android.widget.Toast.makeText(ctx, if (n == del.size) "Deleted $n" else "Deleted $n of ${del.size} (Android only lets the app delete files it saved itself)", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(ctx, Tr.t(if (n == del.size) "Deleted $n" else "Deleted $n of ${del.size}"), android.widget.Toast.LENGTH_LONG).show()
                         vm.sel.drop(del.map { it.id }.toSet())
                     }
                 }) { Text("Delete") }
@@ -127,7 +127,7 @@ fun DownloadsTab(vm: PlayerViewModel) {
             confirmButton = {
                 TextButton({
                     val s0 = song; editing = null
-                    vm.fixDownload(s0, title.trim().ifBlank { s0.title }, artist.trim()) { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }
+                    vm.fixDownload(s0, title.trim().ifBlank { s0.title }, artist.trim()) { android.widget.Toast.makeText(ctx, Tr.t(it), android.widget.Toast.LENGTH_LONG).show() }
                 }) { Text("Save") }
             },
             dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },

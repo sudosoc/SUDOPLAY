@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sudosoc.sudoplay.PlayerViewModel
+import androidx.lifecycle.viewModelScope
 import com.sudosoc.sudoplay.online.DlOption
 import com.sudosoc.sudoplay.online.DownloadCenter
 import com.sudosoc.sudoplay.online.Online
@@ -39,7 +40,50 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class SourceState(val items: List<OnlineItem> = emptyList(), val error: String? = null, val loading: Boolean = false)
+class SourceState(
+    val items: List<OnlineItem> = emptyList(), val error: String? = null, val loading: Boolean = false,
+    /** Rows visible in the all-sources view; "Show more" raises it. */
+    val shown: Int = 0, val next: (suspend () -> Online.Page)? = null, val loadingMore: Boolean = false,
+) {
+    fun with(items: List<OnlineItem> = this.items, shown: Int = this.shown, next: (suspend () -> Online.Page)? = this.next, loadingMore: Boolean = this.loadingMore) =
+        SourceState(items, error, loading, shown, next, loadingMore)
+}
+
+/** Lives in the view model, so the search, its results and the scroll position survive visiting another screen. */
+class OnlineSearchState {
+    var query by mutableStateOf("")
+    val results = mutableStateMapOf<OnlineKind, SourceState>()
+    var searched by mutableStateOf(false)
+    var searchedSources: Set<OnlineKind>? = null
+    val stack = mutableStateListOf<OnlineItem>()               // opened collections (reciter → mushaf …)
+    var jobs: List<kotlinx.coroutines.Job> = emptyList()
+    val list = androidx.compose.foundation.lazy.LazyListState()
+
+    /** Runs one source; the result lands here even if the screen has been left meanwhile. */
+    fun load(scope: kotlinx.coroutines.CoroutineScope, kind: OnlineKind, q: String): kotlinx.coroutines.Job {
+        results[kind] = SourceState(loading = true)
+        return scope.launch {
+            results[kind] = try { Online.searchPage(kind, q).let { SourceState(it.items, next = it.next) } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) { SourceState(error = com.sudosoc.sudoplay.online.Friendly.of(e)) }
+        }
+    }
+
+    fun loadMore(scope: kotlinx.coroutines.CoroutineScope, kind: OnlineKind) {
+        val state = results[kind] ?: return
+        val next = state.next ?: return
+        if (state.loadingMore) return
+        results[kind] = state.with(loadingMore = true)
+        jobs = jobs + scope.launch {
+            val page = try { next() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+            val now = results[kind] ?: return@launch
+            results[kind] = if (page == null) now.with(loadingMore = false)       // keeps the button, so it can be tried again
+            else (now.items + page.items).distinctBy { it.key }.let { all -> now.with(items = all, shown = all.size, next = page.next, loadingMore = false) }
+        }
+    }
+
+    fun clear() { jobs.forEach { it.cancel() }; jobs = emptyList(); results.clear(); searched = false; searchedSources = null }
+}
 
 private val ALL_SOURCES = listOf(OnlineKind.Quran, OnlineKind.YouTube, OnlineKind.SoundCloud, OnlineKind.Audius, OnlineKind.Archive, OnlineKind.Radio)
 private val DEFAULT_ON = setOf(OnlineKind.Quran, OnlineKind.YouTube, OnlineKind.SoundCloud, OnlineKind.Audius, OnlineKind.Archive)   // radio is noisy for song searches
@@ -49,11 +93,11 @@ private val DEFAULT_ON = setOf(OnlineKind.Quran, OnlineKind.YouTube, OnlineKind.
 fun OnlineTab(vm: PlayerViewModel) {
     val t = LocalSudo.current
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val kb = LocalSoftwareKeyboardController.current
     val prefs = remember { ctx.getSharedPreferences("sudoplay", android.content.Context.MODE_PRIVATE) }
 
-    var query by rememberSaveable { mutableStateOf("") }
+    val state = vm.search
+    var query by state::query
     var enabled by remember {
         mutableStateOf(
             prefs.getString("online_src", null)?.split(",")?.mapNotNull { n -> ALL_SOURCES.firstOrNull { it.name == n } }?.toSet()?.takeIf { it.isNotEmpty() } ?: DEFAULT_ON
@@ -63,12 +107,11 @@ fun OnlineTab(vm: PlayerViewModel) {
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestOn by remember { mutableStateOf(prefs.getBoolean("online_suggest", false)) }
     var showFilters by remember { mutableStateOf(false) }
-    val results = remember { mutableStateMapOf<OnlineKind, SourceState>() }
-    var searched by remember { mutableStateOf(false) }
+    val results = state.results
+    var searched by state::searched
     var history by remember { mutableStateOf((prefs.getString("online_hist", "") ?: "").split("\n").filter { it.isNotBlank() }) }
-    val stack = remember { mutableStateListOf<OnlineItem>() }               // opened collections (reciter → mushaf …)
+    val stack = state.stack
     var showDownloads by remember { mutableStateOf(false) }
-    var searchJobs by remember { mutableStateOf<List<kotlinx.coroutines.Job>>(emptyList()) }
 
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
 
@@ -84,7 +127,7 @@ fun OnlineTab(vm: PlayerViewModel) {
             return
         }
         if (Online.isLink(q)) {
-            scope.launch {
+            vm.viewModelScope.launch {
                 try {
                     val item = Online.fromLink(q)
                     if (item.collection != null) stack.add(item) else vm.playOnline(item, 0)
@@ -93,19 +136,14 @@ fun OnlineTab(vm: PlayerViewModel) {
             return
         }
         vm.onlineError = null
-        searchJobs.forEach { it.cancel() }
-        results.clear(); searched = true
+        state.clear(); searched = true
+        state.searchedSources = enabled
         val kinds = ALL_SOURCES.filter { it in enabled }
         if (kinds.isEmpty()) { vm.onlineError = "Every source is switched off — pick at least one in Sources"; searched = false; return }
-        kinds.forEach { results[it] = SourceState(loading = true) }
-        searchJobs = kinds.map { k ->
-            scope.launch {
-                results[k] = try { SourceState(Online.search(k, q)) } catch (e: Throwable) { SourceState(error = com.sudosoc.sudoplay.online.Friendly.of(e)) }
-            }
-        }
+        state.jobs = kinds.map { k -> state.load(vm.viewModelScope, k, q) }
     }
     // changing which sources are on re-runs the current search (radio alone opens on the most popular stations)
-    LaunchedEffect(enabled) { if (searched || enabled == setOf(OnlineKind.Radio)) runSearch() }
+    LaunchedEffect(enabled) { if ((searched || enabled == setOf(OnlineKind.Radio)) && state.searchedSources != enabled) runSearch() }
     // "Find online" from a library song
     LaunchedEffect(vm.onlineQuery) { vm.onlineQuery?.let { q -> vm.onlineQuery = null; query = q; runSearch(q) } }
     // search-as-you-type (opt-in)
@@ -131,7 +169,7 @@ fun OnlineTab(vm: PlayerViewModel) {
             leadingIcon = { Icon(I.Search, null, tint = t.text.copy(alpha = 0.6f)) },
             trailingIcon = {
                 Row {
-                    if (query.isNotEmpty()) IconButton({ query = ""; results.clear(); searched = false }) { Icon(I.Close, null, tint = t.text.copy(alpha = 0.7f)) }
+                    if (query.isNotEmpty()) IconButton({ query = ""; state.clear() }) { Icon(I.Close, null, tint = t.text.copy(alpha = 0.7f)) }
                     IconButton({ runSearch() }) { Icon(I.PlayArrow, null, tint = t.primary) }
                 }
             },
@@ -200,7 +238,7 @@ fun OnlineTab(vm: PlayerViewModel) {
                 out
             }
             val topKeys = top.map { it.key }.toSet()
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = state.list, contentPadding = PaddingValues(bottom = 96.dp)) {
                 if (top.isNotEmpty()) {
                     item(key = "h_top") { Text("Top matches", color = t.text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
                     items(top, key = { "top_${it.key}" }) { item -> OnlineRow(item, vm, onOpen = { stack.add(it) }, onDownload = { vm.dlRequest = listOf(it) to "" }, showSource = true) }
@@ -217,17 +255,24 @@ fun OnlineTab(vm: PlayerViewModel) {
                     if (st.error != null) item(key = "e_$k") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Could not load: ${st.error}", color = t.text.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            Text("Retry", color = t.primary, modifier = Modifier.clickable {
-                                results[k] = SourceState(loading = true)
-                                scope.launch { results[k] = try { SourceState(Online.search(k, query)) } catch (e: Throwable) { SourceState(error = (e.message ?: "failed").take(120)) } }
-                            }.padding(8.dp))
+                            Text("Retry", color = t.primary, modifier = Modifier.clickable { state.jobs = state.jobs + state.load(vm.viewModelScope, k, query) }.padding(8.dp))
                         }
                     } else if (!st.loading && st.items.isEmpty()) item(key = "n_$k") {
                         Text("Nothing found", color = t.text.copy(alpha = 0.45f), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                     }
-                    val list = (if (multi) st.items.take(if (k == OnlineKind.Quran) 8 else 5) else st.items).filter { it.key !in topKeys || it.collection != null }
+                    val first = if (k == OnlineKind.Quran) 8 else 5
+                    val visible = if (multi) maxOf(first, st.shown) else st.items.size
+                    val list = st.items.take(visible).filter { it.key !in topKeys || it.collection != null }
                     items(list, key = { "${k}_${it.key}" }) { item ->
                         OnlineRow(item, vm, onOpen = { stack.add(it) }, onDownload = { vm.dlRequest = listOf(it) to "" })
+                    }
+                    val hidden = st.items.size - visible
+                    if (hidden > 0 || (st.next != null && !st.loading)) item(key = "m_$k") {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (st.loadingMore) CircularProgressIndicator(Modifier.size(18.dp), color = t.primary, strokeWidth = 2.dp)
+                            else Text(if (hidden > 0) "Show more" else "Load more", color = t.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { if (hidden > 0) results[k] = st.with(shown = visible + 10) else state.loadMore(vm.viewModelScope, k) }.padding(vertical = 8.dp))
+                        }
                     }
                 }
             }

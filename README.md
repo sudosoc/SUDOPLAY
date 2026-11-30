@@ -15,7 +15,7 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 
 ## Done (v0.2)
 - Equalizer (device bands, 10 presets) + bass boost, surround, loudness gain — runs in the service, persists
-- Lyrics: embedded MP3 (ID3 USLT) or `.lrc` next to the song (needs "all files access"), synced highlight, tap a line to seek
+- Lyrics: embedded MP3 (ID3 USLT) or `.lrc` next to the song (Android 11+: choose the music folder in Settings), synced highlight, tap a line to seek
 - Browse tab: artists + folders
 - Smart lists driven by play stats: recently played, most played, recently added, never played
 - Gapless playback comes from ExoPlayer for files with proper gapless metadata
@@ -42,6 +42,13 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 - Multi-select also works in online search results and Discover playlist previews.
 - Queue: move up/down, play next, remove, save as playlist, clear.
 - Skeleton loading rows, predictive back gesture, sheets follow the app's RTL setting even inside the player.
+
+## v0.18.0
+- Fixed a crash when opening an online search result or starting a download
+- Sound studio: ready presets, saved presets and an on/off switch in every section; one sound everywhere unless "per output" is turned on
+- Online: results stay between screens, "Load more", cancellable loading, expired links refreshed, online songs kept in the queue
+- Downloads on Android 8/9 go to the shared Music folder; retry looks the song up again; delete/rename asks Android for permission
+- "All files access" is no longer requested
 
 ## Roadmap
 - v0.3.x: crossfade, ReplayGain, tag editor, lyrics for FLAC/M4A

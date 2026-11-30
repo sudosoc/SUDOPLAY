@@ -19,22 +19,55 @@ object TagWriter {
     /** Rewrites the file behind [uri] with tags. Returns true when tags were written and the file still plays; otherwise the original is restored. */
     fun write(ctx: Context, uri: Uri, mime: String?, tags: Tags): Boolean {
         val cr = ctx.contentResolver
+        // check the size before loading anything, so a huge file cannot exhaust the memory
+        val size = runCatching { cr.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: return false
+        if (size > MAX_BYTES || size > Runtime.getRuntime().maxMemory() / 6) return false
         val original = runCatching { cr.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return false
-        if (original.size > MAX_BYTES) return false
         val tagged = when {
             looksMp3(original) -> tagMp3(original, tags)
             looksMp4(original) -> tagM4a(original, tags)
             else -> null
         } ?: return false
+        // a copy of the original stays on disk until the new file is checked: if the app dies half way, recover() puts it back
+        val backup = runCatching { saveBackup(ctx, uri, original) }.getOrNull() ?: return false
         return try {
-            cr.openOutputStream(uri, "wt")?.use { it.write(tagged) } ?: return false
-            if (playable(ctx, uri)) true else { restore(ctx, uri, original); false }
-        } catch (e: Throwable) { restore(ctx, uri, original); false }
+            cr.openOutputStream(uri, "wt")?.use { it.write(tagged) } ?: run { backup.delete(); return false }
+            if (playable(ctx, uri)) { backup.delete(); true } else { if (restore(ctx, uri, original)) backup.delete(); false }
+        } catch (e: Throwable) { if (restore(ctx, uri, original)) backup.delete(); false }
     }
 
-    private fun restore(ctx: Context, uri: Uri, original: ByteArray) {
-        runCatching { ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(original) } }
+    private val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun backupDir(ctx: Context) = java.io.File(ctx.filesDir, "tag_backup")
+
+    private fun saveBackup(ctx: Context, uri: Uri, bytes: ByteArray): java.io.File {
+        val dir = backupDir(ctx).apply { mkdirs() }
+        val key = android.util.Base64.encodeToString(uri.toString().toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val tmp = java.io.File(dir, "$key.tmp")
+        tmp.writeBytes(bytes)
+        val done = java.io.File(dir, key)
+        if (!tmp.renameTo(done)) throw java.io.IOException("backup failed")
+        return done
     }
+
+    /** Called at start: any backup still here means the app stopped while rewriting that file. */
+    fun recover(ctx: Context) {
+        // once per process: later calls (screen recreated) must not touch a file that is being written right now
+        if (!recovered.compareAndSet(false, true)) return
+        val app = ctx.applicationContext
+        val left = backupDir(app).listFiles()?.takeIf { it.isNotEmpty() } ?: return
+        Thread {
+            for (f in left) runCatching {
+                if (f.name.endsWith(".tmp")) { f.delete(); return@runCatching }      // the original was never touched
+                val uri = Uri.parse(String(android.util.Base64.decode(f.name, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)))
+                if (restore(app, uri, f.readBytes())) f.delete()
+            }
+        }.start()
+    }
+
+    private fun restore(ctx: Context, uri: Uri, original: ByteArray): Boolean = runCatching {
+        ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(original) } != null
+    }.getOrDefault(false)
 
     private fun playable(ctx: Context, uri: Uri): Boolean = runCatching {
         val r = MediaMetadataRetriever()

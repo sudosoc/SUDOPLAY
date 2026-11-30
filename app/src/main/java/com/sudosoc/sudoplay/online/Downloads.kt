@@ -80,7 +80,6 @@ object DownloadCenter {
     /** Called once at start: picks up what was still downloading when the app was closed. */
     fun restore() {
         val raw = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString("dl_queue", null) ?: return
-        ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).edit().remove("dl_queue").apply()
         scope.launch {
             kotlinx.coroutines.delay(4000)   // let the library load first, so files that are already on the phone are recognised
             runCatching {
@@ -89,8 +88,8 @@ object DownloadCenter {
                     val x = a.getJSONObject(i)
                     val kind = runCatching { OnlineKind.valueOf(x.optString("k")) }.getOrDefault(OnlineKind.Link)
                     val item = OnlineItem(kind, x.optString("t"), x.optString("a"), x.optString("th").ifBlank { null }, x.optLong("d"), x.optString("u"))
-                    val ids = x.optJSONArray("o"); val extra = ids?.let { if (it.length() > 0) it.optLong(0) else null }
-                    withContext(Dispatchers.Main) { downloadNow(listOf(item), x.optString("p").ifBlank { null }, listOf(extra)) }
+                    val a2 = x.optJSONArray("o"); val ids = if (a2 == null) emptyList() else List(a2.length()) { a2.getLong(it) }
+                    withContext(Dispatchers.Main) { restart(item, x.optString("p").ifBlank { null }, ids, null) }
                 }
             }
         }
@@ -230,7 +229,7 @@ object DownloadCenter {
                 try {
                     job.state = "Downloading"
                     val uri = if (option.hls) saveHls(job) else saveProgressive(job)
-                    job.songId = ContentUris.parseId(uri).takeIf { Build.VERSION.SDK_INT >= 29 } ?: -1
+                    job.songId = ContentUris.parseId(uri)
                     job.progress = 1f; job.state = "Done"
                     withContext(Dispatchers.Main) { onSaved(job) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -245,8 +244,32 @@ object DownloadCenter {
     fun cancel(j: DlJob) { j.cancelled = true; j.job?.cancel(); if (j.active) j.state = "Cancelled"; persist() }
     fun clearFinished() { jobs.removeAll { !it.active } }
 
+    /** "Retry": looks the song up again, so an expired link is replaced and the cover and details are kept. */
+    fun retry(j: DlJob) {
+        jobs.remove(j)
+        val item = if (j.srcUrl.isBlank()) null
+        else OnlineItem(runCatching { OnlineKind.valueOf(j.srcKind) }.getOrDefault(OnlineKind.Link), j.title, j.artist, j.thumb, j.durSec, j.srcUrl)
+        if (item == null) enqueue(j.title, j.artist, j.option, j.playlistId, null, j.origIds) else restart(item, j.playlistId, j.origIds, j.option)
+    }
+
+    private fun restart(item: OnlineItem, playlistId: String?, ids: List<Long>, fallback: DlOption?) {
+        if (blockedByWifiOnly()) return
+        val keys = keysOf(item, ids.firstOrNull())
+        if (isBusyWith(keys)) return
+        pending.addAll(keys)
+        scope.launch {
+            val option = best(item) ?: fallback
+            withContext(Dispatchers.Main) {
+                keys.forEach { pending.remove(it) }
+                if (option == null) toast("Couldn't find a downloadable source for " + item.title.take(40))
+                else enqueue(item.title, item.subtitle.substringBefore(" • "), option, playlistId, item, ids)
+            }
+        }
+    }
+
     // ---------- output file (MediaStore, so the library sees it) ----------
-    private class Out(val uri: Uri, val stream: OutputStream, val finish: () -> Unit, val abort: () -> Unit)
+    /** [finish] publishes the file and returns the library address of it. */
+    private class Out(val stream: OutputStream, val finish: () -> Uri, val abort: () -> Unit)
 
     private fun mimeFor(ext: String) = when (ext) { "m4a", "mp4" -> "audio/mp4"; "mp3" -> "audio/mpeg"; "webm" -> "audio/webm"; "opus", "ogg" -> "audio/ogg"; "aac" -> "audio/aac"; else -> "audio/mpeg" }
     private fun safe(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), " ").replace(Regex("\\s+"), " ").trim().take(90).ifBlank { "audio" }
@@ -263,7 +286,7 @@ object DownloadCenter {
             }
             val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: throw java.io.IOException("Could not create the file")
             val os = ctx.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Could not open the file")
-            return Out(uri, os, {
+            return Out(os, {
                 ctx.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.Audio.Media.IS_PENDING, 0)
                 }, null, null)
@@ -275,11 +298,25 @@ object DownloadCenter {
                         put(MediaStore.Audio.Media.ALBUM, "SUDOPLAY")
                     }, null, null)
                 }
+                uri
             }, { runCatching { ctx.contentResolver.delete(uri, null, null) } })
         }
-        val dir = java.io.File(ctx.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SUDOPLAY").apply { mkdirs() }
-        val f = java.io.File(dir, name)
-        return Out(Uri.fromFile(f), f.outputStream(), {}, { f.delete() })
+        // Android 8 / 9: a normal file in the shared Music folder, then ask the media scanner to add it to the library
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            throw java.io.IOException("Allow storage access for SUDOPLAY in the phone's settings, then retry")
+        @Suppress("DEPRECATION")
+        val dir = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "SUDOPLAY").apply { mkdirs() }
+        var f = java.io.File(dir, name); var n = 2
+        while (f.exists()) f = java.io.File(dir, name.removeSuffix(".$ext") + " (${n++}).$ext")
+        return Out(f.outputStream(), { scan(f, ext) }, { f.delete() })
+    }
+
+    private fun scan(f: java.io.File, ext: String): Uri {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var found: Uri? = null
+        android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mimeFor(ext))) { _, uri -> found = uri; latch.countDown() }
+        latch.await(15, TimeUnit.SECONDS)
+        return found ?: throw java.io.IOException("The file was saved but Android did not add it to the library")
     }
 
     internal fun absUrl(base: String, ref: String): String =
@@ -389,7 +426,7 @@ object DownloadCenter {
                 }
             }
             runCatching { out.stream.close() }
-            out.finish(); return out.uri
+            return out.finish()
         } catch (t: Throwable) { runCatching { out.stream.close() }; out.abort(); throw t }
     }
 
@@ -418,7 +455,7 @@ object DownloadCenter {
                 }
             }
             log(j.option.url, 200, bytes, System.currentTimeMillis() - t0)
-            out.finish(); return out.uri
+            return out.finish()
         } catch (t: Throwable) { runCatching { out.stream.close() }; out.abort(); throw t }
     }
 }

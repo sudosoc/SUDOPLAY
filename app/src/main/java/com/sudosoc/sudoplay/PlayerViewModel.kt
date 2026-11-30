@@ -37,6 +37,8 @@ import com.sudosoc.sudoplay.data.CoverStore
 import com.sudosoc.sudoplay.data.EqPresets
 import com.sudosoc.sudoplay.data.FxScene
 import com.sudosoc.sudoplay.data.FxScenes
+import com.sudosoc.sudoplay.data.FxSection
+import com.sudosoc.sudoplay.data.FxSections
 import com.sudosoc.sudoplay.data.FxState
 import com.sudosoc.sudoplay.data.Haptics
 import com.sudosoc.sudoplay.data.Lyrics
@@ -56,10 +58,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import com.sudosoc.sudoplay.data.OnlineRef
+import com.sudosoc.sudoplay.data.SavedQueueItem
 import kotlinx.coroutines.withContext
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.random.Random
+
+private const val DENIED = "Android did not allow renaming this file"
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Context = app.applicationContext
@@ -271,7 +279,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Resolve one online item to a playable Song, trying another source when YouTube refuses. */
     private suspend fun resolveOnline(item: com.sudosoc.sudoplay.online.OnlineItem, allowAlt: Boolean = true): Song {
         val on = com.sudosoc.sudoplay.online.Online
-        val s = try { on.resolve(item) } catch (e: Throwable) {
+        val s = try { on.resolve(item) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
             val alt = if (item.kind == com.sudosoc.sudoplay.online.OnlineKind.YouTube && allowAlt) on.alternative(item) else null
             if (alt == null) throw e
             onlineNote = "YouTube would not give the audio, so this is the ${alt.kind.label} version"
@@ -330,7 +338,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val todo = list.filter { it.online && olib.localFor(it.id) == null }
         if (todo.isEmpty()) { android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t("Already on your phone"), android.widget.Toast.LENGTH_SHORT).show(); return }
         if (com.sudosoc.sudoplay.online.DownloadCenter.blockedByWifiOnly()) return
-        android.widget.Toast.makeText(ctx, if (todo.size == 1) "Looking for the best source…" else "Preparing ${todo.size} songs…", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t(if (todo.size == 1) "Looking for the best source…" else "Preparing ${todo.size} songs…"), android.widget.Toast.LENGTH_SHORT).show()
         viewModelScope.launch {
             val items = ArrayList<com.sudosoc.sudoplay.online.OnlineItem>(); val ids = ArrayList<Long?>()
             for (s in todo) {
@@ -417,7 +425,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Fixes a downloaded file that has a wrong or empty name: writes the new title/artist into the file's library entry,
      * then looks up its cover (Deezer) and lyrics (lrclib) by that name.
      */
-    fun fixDownload(song: Song, title: String, artist: String, done: (String) -> Unit) {
+    fun fixDownload(song: Song, title: String, artist: String, askedAlready: Boolean = false, done: (String) -> Unit) {
         viewModelScope.launch {
             val msg = withContext(Dispatchers.IO) {
                 val ok = runCatching {
@@ -426,7 +434,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         put(MediaStore.Audio.Media.ARTIST, artist)
                     }, null, null) > 0
                 }.getOrDefault(false)
-                if (!ok) return@withContext "Android did not allow renaming this file"
+                if (!ok) return@withContext DENIED
                 var cover = false; var lyr = false
                 runCatching {
                     val q = android.net.Uri.encode("$artist $title".trim())
@@ -442,29 +450,59 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 "Saved" + (if (cover) " • cover found" else "") + (if (lyr) " • lyrics found" else "")
             }
+            if (msg == DENIED && !askedAlready && android.os.Build.VERSION.SDK_INT >= 30) {
+                val pi = MediaStore.createWriteRequest(ctx.contentResolver, listOf(song.uri))
+                askSystem(pi.intentSender) { ok -> if (ok) fixDownload(song, title, artist, true, done) else done(DENIED) }
+                return@launch
+            }
             refreshLibrary()
             done(msg)
         }
     }
 
-    /** Deletes the files (only ones this app made can be removed without a system prompt); reports how many went. */
+    /** A question Android has to ask the user (delete / change a file this install did not create). The screen shows it. */
+    class SystemRequest(val sender: android.content.IntentSender, val done: (Boolean) -> Unit)
+    var systemRequest by mutableStateOf<SystemRequest?>(null); private set
+    fun systemRequestShown() { systemRequest = null }
+    private var pendingSystem: ((Boolean) -> Unit)? = null
+    fun systemRequestResult(ok: Boolean) { val f = pendingSystem; pendingSystem = null; f?.invoke(ok) }
+    private fun askSystem(sender: android.content.IntentSender, done: (Boolean) -> Unit) { pendingSystem = done; systemRequest = SystemRequest(sender, done) }
+
+    /** Deletes the files, asking Android for confirmation when needed; reports how many went. */
     fun deleteDownloads(list: List<Song>, done: (Int) -> Unit) {
         viewModelScope.launch {
             val gone = HashSet<Long>()
+            val refused = ArrayList<Song>()
+            var recover: android.content.IntentSender? = null
             withContext(Dispatchers.IO) {
                 for (s in list) {
-                    val n = runCatching { ctx.contentResolver.delete(s.uri, null, null) }.getOrDefault(0)
-                    if (n > 0) gone += s.id
+                    try { if (ctx.contentResolver.delete(s.uri, null, null) > 0) gone += s.id else refused += s }
+                    catch (e: SecurityException) {
+                        refused += s
+                        if (android.os.Build.VERSION.SDK_INT == 29 && e is android.app.RecoverableSecurityException && recover == null) recover = e.userAction.actionIntent.intentSender
+                    }
                 }
             }
-            if (gone.isNotEmpty()) {
-                olib.unmapLocal(gone)
-                store.items.toList().forEach { p -> gone.forEach { g -> if (g in p.songIds) store.removeSong(p.id, g) } }
-                val c = controller
-                if (c != null) for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId.toLongOrNull() in gone) c.removeMediaItem(i)
-                refreshLibrary()
+            fun finish() {
+                if (gone.isNotEmpty()) {
+                    olib.unmapLocal(gone)
+                    store.items.toList().forEach { p -> gone.forEach { g -> if (g in p.songIds) store.removeSong(p.id, g) } }
+                    val c = controller
+                    if (c != null) for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId.toLongOrNull() in gone) c.removeMediaItem(i)
+                    refreshLibrary()
+                }
+                done(gone.size)
             }
-            done(gone.size)
+            val r29 = recover
+            when {
+                refused.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 30 -> {
+                    val pi = MediaStore.createDeleteRequest(ctx.contentResolver, refused.map { it.uri })
+                    askSystem(pi.intentSender) { ok -> if (ok) gone += refused.map { it.id }; finish() }
+                }
+                // Android 10 grants one file per question
+                r29 != null -> askSystem(r29) { ok -> if (ok) { val s = refused.first(); if (runCatching { ctx.contentResolver.delete(s.uri, null, null) }.getOrDefault(0) > 0) gone += s.id }; finish() }
+                else -> finish()
+            }
         }
     }
 
@@ -606,6 +644,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var dlRequest by mutableStateOf<Pair<List<com.sudosoc.sudoplay.online.OnlineItem>, String>?>(null)
     /** "Find this song online": the Online tab picks this up, searches it, and clears it. */
     var onlineQuery by mutableStateOf<String?>(null)
+    val search = com.sudosoc.sudoplay.ui.OnlineSearchState()
     var wantTab by mutableStateOf<Int?>(null)
     fun findOnline(song: Song) { onlineQuery = (song.title + " " + song.artist.takeIf { !it.equals("<unknown>", true) }.orEmpty()).trim(); wantTab = 5 }
     private val favPrefs get() = (prefs.getString("fav_sheikhs", "") ?: "").split("\n").filter { it.contains('\t') }
@@ -614,58 +653,73 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         favSheikhs = if (favSheikhs.any { it.second == key }) favSheikhs.filter { it.second != key } else favSheikhs + (name to key)
         prefs.edit().putString("fav_sheikhs", favSheikhs.joinToString("\n") { it.first + "\t" + it.second }).apply()
     }
-    /** mode 0 = play now, 1 = play next, 2 = add to queue */
+    private var playJob: Job? = null
+    fun cancelOnline() { playJob?.cancel(); playJob = null; onlineBusy = null }
+
+    /** Runs a "play this now" lookup, replacing whatever was still loading. */
+    private fun loadNow(key: String, block: suspend () -> Unit) {
+        playJob?.cancel()
+        mixJob?.cancel()
+        onlineBusy = key; onlineError = null; onlineNote = null
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { onlineError = com.sudosoc.sudoplay.online.Friendly.of(e) }
+            finally { if (playJob === coroutineContext[Job]) { playJob = null; onlineBusy = null } }
+        }
+        playJob = job
+        job.start()
+    }
+
+    /** mode 0 = play now, 1 = play next, 2 = add to queue. Tapping the song that is loading cancels it. */
     fun playOnline(item: com.sudosoc.sudoplay.online.OnlineItem, mode: Int = 0, fallbackTried: Boolean = false) {
-        if (onlineBusy != null) return
+        if (mode == 0 && onlineBusy == item.url) { cancelOnline(); return }
         // already downloaded? play the file on the phone
         localMatch(item)?.let { loc ->
-            when (mode) { 0 -> play(listOf(loc), 0); 1 -> playNext(loc); else -> addToQueue(loc) }
+            when (mode) { 0 -> { cancelOnline(); play(listOf(loc), 0) }; 1 -> playNext(loc); else -> addToQueue(loc) }
             return
         }
         if (offline) { onlineError = "You're offline — only songs saved on this phone can play"; return }
-        onlineBusy = item.url; onlineError = null; onlineNote = null
-        viewModelScope.launch {
-            try {
-                val s = resolveOnline(item, !fallbackTried)
-                val c = controller
-                if (mode == 0 || c == null || c.mediaItemCount == 0) play(listOf(s), 0)
-                else if (mode == 1) c.addMediaItem(c.currentMediaItemIndex + 1, toItem(s))
-                else c.addMediaItem(toItem(s))
-            } catch (e: Throwable) {
-                onlineError = com.sudosoc.sudoplay.online.Friendly.of(e)
-            } finally { onlineBusy = null }
+        suspend fun place() {
+            val s = resolveOnline(item, !fallbackTried)
+            val c = controller
+            if (mode == 0 || c == null || c.mediaItemCount == 0) play(listOf(s), 0)
+            else if (mode == 1) c.addMediaItem(c.currentMediaItemIndex + 1, toItem(s))
+            else c.addMediaItem(toItem(s))
+        }
+        if (mode == 0) loadNow(item.url) { place() }
+        else viewModelScope.launch {
+            try { place() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { onlineError = com.sudosoc.sudoplay.online.Friendly.of(e) }
         }
     }
     /** Play something by name only (Discovery charts, imported "Artist - Title" lines). */
     fun playByName(title: String, artist: String, durationSec: Long = 0, thumb: String? = null) {
-        if (onlineBusy != null) return
-        onlineBusy = "name:$title"; onlineError = null; onlineNote = null
-        viewModelScope.launch {
-            try {
-                val item = com.sudosoc.sudoplay.online.Online.findFor(title, artist, durationSec, onlineSources())
-                    ?: throw java.io.IOException("Could not find “$title” on your search sources")
-                onlineBusy = null
-                playOnline(if (thumb != null && item.thumb == null) com.sudosoc.sudoplay.online.OnlineItem(item.kind, item.title, item.subtitle, thumb, item.durationSec, item.url) else item)
-            } catch (e: Throwable) {
-                onlineError = com.sudosoc.sudoplay.online.Friendly.of(e)
-            } finally { if (onlineBusy?.startsWith("name:") == true) onlineBusy = null }
+        val key = "name:$title"
+        if (onlineBusy == key) { cancelOnline(); return }
+        loadNow(key) {
+            val found = com.sudosoc.sudoplay.online.Online.findFor(title, artist, durationSec, onlineSources())
+                ?: throw java.io.IOException("Could not find “$title” on your search sources")
+            val item = if (thumb != null && found.thumb == null) com.sudosoc.sudoplay.online.OnlineItem(found.kind, found.title, found.subtitle, thumb, found.durationSec, found.url) else found
+            localMatch(item)?.let { play(listOf(it), 0); return@loadNow }
+            play(listOf(resolveOnline(item)), 0)
         }
     }
     /** Plays a list of direct-file items (a reciter's surahs, an archive.org item…) as a queue, starting at [start]. */
     fun playOnlineAll(items: List<com.sudosoc.sudoplay.online.OnlineItem>, start: com.sudosoc.sudoplay.online.OnlineItem) {
         val playable = items.filter { it.kind.direct && it.collection == null && it.url.isNotBlank() }
         if (playable.isEmpty()) return
-        viewModelScope.launch {
-            try {
-                val songs = playable.map { com.sudosoc.sudoplay.online.Online.resolve(it) }
-                songs.forEach { onlineSongs[it.id] = it }
-                play(songs, playable.indexOf(start).coerceAtLeast(0))
-            } catch (e: Throwable) { onlineError = (e.message ?: "Could not play").take(160) }
+        loadNow(start.url) {
+            val songs = playable.map { item -> com.sudosoc.sudoplay.online.Online.resolve(item).also { onlineSongs[it.id] = it; onlineOrigin[it.id] = item } }
+            play(songs, playable.indexOf(start).coerceAtLeast(0))
         }
     }
     fun playOnlineLink(link: String) {
         viewModelScope.launch {
-            try { playOnline(com.sudosoc.sudoplay.online.Online.fromLink(link)) } catch (e: Throwable) { onlineError = (e.message ?: "Bad link").take(160) }
+            try { playOnline(com.sudosoc.sudoplay.online.Online.fromLink(link)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { onlineError = com.sudosoc.sudoplay.online.Friendly.of(e) }
         }
     }
 
@@ -792,10 +846,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Songs whose link was already re-fetched and have not played since: one retry each, then give up on them. */
+    private val refreshedAt = HashMap<Long, Long>()
+    private var errorStreak = 0
+
     /** A song that cannot be played does not stop the music: jump to the next one in the queue and say so. */
     private fun skipBroken(): Boolean {
         val c = controller ?: return false
-        if (!c.hasNextMediaItem()) return false
+        // with repeat-all a queue where everything fails would otherwise skip forever
+        if (!c.hasNextMediaItem() || ++errorStreak >= c.mediaItemCount) return false
         c.seekToNextMediaItem(); c.prepare(); c.play()
         onlineNote = "Skipped — couldn't play that song"
         return true
@@ -803,26 +862,55 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync()
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) errorStreak = 0
+        }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            val cur = current
-            if (cur?.online == true) {
-                val http403 = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
-                val origin = onlineOrigin[cur.id]
-                if (origin != null && origin.kind == com.sudosoc.sudoplay.online.OnlineKind.YouTube && onlineBusy == null) {
-                    // the stream URL resolved but the server refused it: try the same song elsewhere
-                    viewModelScope.launch {
-                        val alt = com.sudosoc.sudoplay.online.Online.alternative(origin)
-                        if (alt != null) { onlineNote = "YouTube refused the stream — playing the ${alt.kind.label} version"; playOnline(alt, 0, true) }
-                        else if (!skipBroken()) onlineError = "YouTube refused this stream (HTTP ${http403 ?: "error"}) and no other source has it."
-                    }
-                    return
-                }
-                if (skipBroken()) return
-                onlineError = when {
-                    http403 == 403 || http403 == 410 -> "The source refused this stream (HTTP $http403). YouTube does this often — try SoundCloud or radio, or search again later."
-                    else -> "Playback failed: ${error.errorCodeName}"
-                }
+            val cur = current ?: return
+            if (!cur.online) return
+            val origin = onlineOrigin[cur.id]
+            val now = android.os.SystemClock.elapsedRealtime()
+            // at most one new link per song per minute, so a source that keeps failing cannot loop
+            val mayRefresh = origin != null && !offline && refreshedAt[cur.id].let { it == null || now - it > 60_000 }
+            if (mayRefresh) { refreshedAt[cur.id] = now; refreshLink(cur, origin!!, error) } else giveUp(cur, error)
+        }
+    }
+
+    /** Stream links expire after a few hours: fetch a new one and carry on from the same position. */
+    private fun refreshLink(cur: Song, origin: com.sudosoc.sudoplay.online.OnlineItem, error: androidx.media3.common.PlaybackException) {
+        val c = controller ?: return
+        val position = c.currentPosition
+        viewModelScope.launch {
+            val fresh = runCatching { com.sudosoc.sudoplay.online.Online.resolve(origin) }.getOrNull()
+            val index = c.currentMediaItemIndex
+            if (c.currentMediaItem?.mediaId != cur.id.toString()) return@launch       // the user moved on meanwhile
+            if (fresh == null) { giveUp(cur, error); return@launch }
+            val song = fresh.copy(id = cur.id)
+            onlineSongs[cur.id] = song
+            c.replaceMediaItem(index, toItem(song))
+            c.seekTo(index, position)
+            c.prepare()
+        }
+    }
+
+    private fun giveUp(cur: Song, error: androidx.media3.common.PlaybackException) {
+        // nobody pressed play (the queue restored at launch): do not start another song by itself
+        if (controller?.playWhenReady == false) return
+        val code = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        val origin = onlineOrigin[cur.id]
+        if (origin != null && origin.kind == com.sudosoc.sudoplay.online.OnlineKind.YouTube && onlineBusy == null) {
+            // the stream URL resolved but the server refused it: try the same song elsewhere
+            viewModelScope.launch {
+                val alt = com.sudosoc.sudoplay.online.Online.alternative(origin)
+                if (alt != null) { onlineNote = "YouTube refused the stream — playing the ${alt.kind.label} version"; playOnline(alt, 0, true) }
+                else if (!skipBroken()) onlineError = "YouTube refused this stream (HTTP ${code ?: "error"}) and no other source has it."
             }
+            return
+        }
+        if (skipBroken()) return
+        onlineError = when (code) {
+            403, 410 -> "The source refused this stream (HTTP $code). YouTube does this often — try SoundCloud or radio, or search again later."
+            else -> "Playback failed: ${error.errorCodeName}"
         }
     }
 
@@ -873,6 +961,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             CoverStore.registerSongs(list)
             applyLibraryFilters()
             loading = false
+            libraryLoaded = true
             sync()
             tryRestore()
         }
@@ -895,26 +984,43 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         byId = rawSongs.associateBy { it.id }   // a hidden song that is already queued can still resolve
     }
 
-    // ---- remember the queue between launches ----
+    // ---- remember the queue between launches (online songs too) ----
+    private var libraryLoaded = false
     private fun saveQueue() {
         val c = controller ?: return
-        if (current?.online == true) return
-        if (c.mediaItemCount == 0) return
-        val ids = (0 until c.mediaItemCount).joinToString(",") { c.getMediaItemAt(it).mediaId }
-        prefs.edit().putString("q_ids", ids).putInt("q_idx", c.currentMediaItemIndex).putLong("q_pos", c.currentPosition).apply()
+        if (!restored || c.mediaItemCount == 0) return
+        val items = (0 until c.mediaItemCount).mapNotNull { i ->
+            val m = c.getMediaItemAt(i)
+            val id = m.mediaId.toLongOrNull() ?: return@mapNotNull null
+            SavedQueueItem(id, if (id in byId) null else songOf(m)?.takeIf { it.online }?.let { OnlineRef(it, onlineOrigin[id]) })
+        }
+        prefs.edit().putString("q_json", SavedQueueItem.encode(items)).remove("q_ids").putInt("q_idx", c.currentMediaItemIndex).putLong("q_pos", c.currentPosition).apply()
     }
 
     private fun tryRestore() {
         val c = controller ?: return
-        if (restored || byId.isEmpty()) return
+        if (restored || !libraryLoaded) return
         restored = true
         if (c.mediaItemCount > 0) return
-        val ids = (prefs.getString("q_ids", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }
-        val items = ids.mapNotNull { byId[it] }.map(::toItem)
+        val saved = prefs.getString("q_json", null)?.let { SavedQueueItem.decode(it) }
+            ?: (prefs.getString("q_ids", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }.map { SavedQueueItem(it, null) }
+        val wanted = prefs.getInt("q_idx", 0)
+        var index = 0
+        var foundCurrent = false
+        val items = ArrayList<MediaItem>()
+        saved.forEachIndexed { i, q ->
+            val song = byId[q.id] ?: q.online?.let { ref ->
+                onlineSongs[q.id] = ref.song
+                ref.origin?.let { onlineOrigin.putIfAbsent(q.id, it) }
+                ref.song
+            } ?: return@forEachIndexed
+            if (i == wanted) { index = items.size; foundCurrent = true }
+            items += toItem(song)
+        }
         if (items.isEmpty()) return
-        val idx = prefs.getInt("q_idx", 0).coerceIn(0, items.lastIndex)
-        c.setMediaItems(items, idx, prefs.getLong("q_pos", 0L))
-        c.prepare()   // paused unless "start playing when the app opens" is on
+        c.setMediaItems(items, index, if (foundCurrent) prefs.getLong("q_pos", 0L) else 0L)
+        // an online link may have expired since last time: it is refreshed when the player reports it (see onPlayerError)
+        c.prepare()
         if (settings.autoPlayLaunch.value) c.play()
     }
 
@@ -924,9 +1030,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         shuffle = c.shuffleModeEnabled
         repeatMode = c.repeatMode
         speed = c.playbackParameters.speed
-        queue = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).mediaId.toLongOrNull()?.let { id -> byId[id] ?: onlineSongs[id] } }
+        queue = (0 until c.mediaItemCount).mapNotNull { songOf(c.getMediaItemAt(it)) }
         queueIndex = c.currentMediaItemIndex
-        current = c.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> byId[id] ?: onlineSongs[id] }
+        current = c.currentMediaItem?.let { songOf(it) }
         duration = c.duration.takeIf { it > 0 } ?: current?.durationMs ?: 0L
         position = c.currentPosition
 
@@ -1023,12 +1129,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleFx() { fxEdit { it.copy(enabled = !it.enabled) }; haptics.click() }
 
     fun setEqLevel(i: Int, v: Int) = fxEdit(save = false) { st ->
-        st.copy(levels = st.levels.toMutableList().also { if (i in it.indices) it[i] = v }, preset = "")
+        st.copy(devOn = true, levels = st.levels.toMutableList().also { if (i in it.indices) it[i] = v }, preset = "")
     }
 
     fun applyCurve(name: String) {
         if (eqBands == 0) return
-        fxEdit { it.copy(enabled = true, levels = EqPresets.levels(name, eqBands, eqMax), preset = name) }
+        fxEdit { it.copy(enabled = true, devOn = true, levels = EqPresets.levels(name, eqBands, eqMax), preset = name) }
     }
 
     fun applyScene(scene: FxScene) = fxEdit { FxScenes.apply(scene, eqBands.coerceAtLeast(5), eqMax) }
@@ -1042,6 +1148,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val n = name.trim().ifEmpty { return }
         userScenes = userScenes.filter { it.first != n } + (n to fx.copy(preset = n))
         FxScenes.saveUser(prefs, userScenes)
+    }
+
+    // ---- presets saved per section (reverb presets live with reverb, echo with echo, …) ----
+    var sectionPresets by mutableStateOf(FxSection.entries.associateWith { FxSections.loadUser(prefs, it) }); private set
+    fun applySection(section: FxSection, from: FxState) = fxEdit { section.take(from, it) }
+    fun toggleSection(section: FxSection, on: Boolean) = fxEdit { section.switch(it, on) }
+    /** Saves the section's current values under [name]; an existing preset with that name is overwritten. */
+    fun saveSectionPreset(section: FxSection, name: String) {
+        val n = name.trim().ifEmpty { return }
+        val list = sectionPresets[section].orEmpty().filter { it.first != n } + (n to fx)
+        sectionPresets = sectionPresets + (section to list)
+        FxSections.saveUser(prefs, section, list)
+    }
+    fun deleteSectionPreset(section: FxSection, name: String) {
+        val list = sectionPresets[section].orEmpty().filter { it.first != name }
+        sectionPresets = sectionPresets + (section to list)
+        FxSections.saveUser(prefs, section, list)
     }
 
     fun deleteScene(name: String) {
@@ -1066,8 +1189,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             MediaMetadata.Builder()
                 .setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
                 .setArtworkUri(s.artUrl?.let { android.net.Uri.parse(it) } ?: s.uri)
+                .setExtras(if (s.online) OnlineRef(s, onlineOrigin[s.id]).toBundle() else null)
                 .build()
         ).build()
+
+    /** The song behind a queue item: from the library, from this session, or rebuilt from what the item itself carries. */
+    private fun songOf(m: MediaItem): Song? {
+        val id = m.mediaId.toLongOrNull() ?: return null
+        byId[id]?.let { return it }
+        onlineSongs[id]?.let { return it }
+        val ref = OnlineRef.fromBundle(id, m.mediaMetadata.extras) ?: return null
+        onlineSongs[id] = ref.song
+        ref.origin?.let { onlineOrigin.putIfAbsent(id, it) }
+        return ref.song
+    }
 
     // ---- playback actions ----
     fun play(list: List<Song>, index: Int, shuffleOn: Boolean? = null) { mixJob?.cancel(); playInternal(list, index, shuffleOn) }
