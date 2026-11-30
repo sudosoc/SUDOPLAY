@@ -50,7 +50,7 @@ import androidx.compose.ui.graphics.luminance
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.CoverStore
 
-const val APP_VERSION = "0.22.0"
+const val APP_VERSION = "0.23.0"
 
 @Composable
 fun SettingsTab(vm: PlayerViewModel) {
@@ -242,7 +242,7 @@ internal fun HomePage(vm: PlayerViewModel, onOpen: (String) -> Unit) {
         BigSection(I.LibraryMusic, "Library & files", "المكتبة", "Hidden folders, short tracks, lyrics, covers, duplicates, listening stats") { onOpen("extras") }
         BigSection(I.Search, "Online & downloads", "الأونلاين", "Downloads, Discovery, search suggestions, network log, what leaves your phone") { onOpen("online") }
         BigSection(I.DeleteSweep, "Storage", "المساحة", "Clear the cache, or choose which downloads to delete") { onOpen("storage") }
-        BigSection(I.Collections, "Backup & restore", "النسخ الاحتياطي", "Back up and restore everything in one file") { onOpen("backup") }
+        BigSection(I.Collections, "Backup & restore", "النسخ الاحتياطي", "Google Drive or a folder, automatically • or one file") { onOpen("backup") }
         SectionLabel("About")
         NavRow(I.Extension, "Report a problem", "Send me the crash log and your phone model") { reportProblem(ctx) }
         BigSection(I.PlayCircle, "About SUDOPLAY", "عن التطبيق", "What it does, how it treats your data, and who made it") { onOpen("about") }
@@ -295,7 +295,7 @@ internal val SETTINGS_INDEX = listOf(
     Triple("Network log", "network requests privacy شبكة خصوصية", "netlog"),
     Triple("Storage", "cache clear downloads delete space size مساحة كاش مسح تحميلات", "storage"),
     Triple("Manage downloads", "delete downloads space مسح التحميلات", "storage_downloads"),
-    Triple("Backup & restore", "backup restore export import نسخة احتياطية", "backup"),
+    Triple("Backup & restore", "backup restore export import google drive cloud نسخة احتياطية باك اب درايف", "backup"),
     Triple("About SUDOPLAY", "about developer version عن", "about"),
     Triple("Report a problem", "crash bug log feedback مشكلة أعطال", "report"),
 )

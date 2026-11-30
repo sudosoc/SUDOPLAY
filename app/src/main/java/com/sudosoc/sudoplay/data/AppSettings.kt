@@ -69,6 +69,10 @@ class AppSettings(prefs: SharedPreferences) {
     val btnSleep = BoolSetting(prefs, "b_sleep", true)
 
     val gestureIcon = BoolSetting(prefs, "g_icon", true)
+    /** Pinned to the top of Home (see ui/PinsCovers.kt). */
+    val pins = StringSetting(prefs, "pins", "[]")
+    /** Chosen order of each playlist: id → sort name. */
+    val playlistSorts = StringSetting(prefs, "playlist_sorts", "{}")
     /** Tips already dismissed (ids from Hints). */
     val hintsSeen = StringSetting(prefs, "hints_seen", "")
     /** Swiping a song in a list (ids from RowSwipe). */
@@ -146,6 +150,7 @@ class AppSettings(prefs: SharedPreferences) {
     val autoLyrics = BoolSetting(prefs, "lib_auto_lyrics", false)
     val minDurationSec = IntSetting(prefs, "lib_min_dur", 20)
     val hiddenFolders = StringSetting(prefs, "lib_hidden", "")
+    val separateVoice = BoolSetting(prefs, "lib_voice_apart", true)
 
     // Features
     /** never | auto (tablet-sized landscape screens, e.g. a head unit) | always */
@@ -170,7 +175,11 @@ class AppSettings(prefs: SharedPreferences) {
     val discoverPersonal = BoolSetting(prefs, "disc_personal", false)
 
     /** 0 = original icon, 1..20 = the logo pack (also the launcher icon) */
-    val appLogo = IntSetting(prefs, "app_logo", 1)
+    val appLogo = run {
+        // SUDOPLAY's own logo became the default: whoever was still on the old default moves to it, a real choice stays
+        if (!prefs.getBoolean("logo_v2", false)) prefs.edit().apply { if (prefs.getInt("app_logo", 14) == 1) remove("app_logo") }.putBoolean("logo_v2", true).apply()
+        IntSetting(prefs, "app_logo", 14)
+    }
 
     // Fonts & colors
     /** font family key (see Fonts.kt); "default" = the system font */

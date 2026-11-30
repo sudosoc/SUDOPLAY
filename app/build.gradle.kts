@@ -14,8 +14,8 @@ android {
         applicationId = "com.sudosoc.sudoplay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.22.0"
+        versionCode = 29
+        versionName = "0.23.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -49,7 +49,19 @@ android {
         // (ProduceState… is a known false positive here: every flagged block does assign `value`)
         disable += listOf("UnsafeOptInUsageError", "ProduceStateDoesNotAssignValue")
     }
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // Robolectric reads Android from files Gradle already downloaded, instead of fetching them while the tests run
+            all {
+                // each test class in its own process: screen tests cannot inherit unfinished state from another class
+                it.setForkEvery(1)
+                it.dependsOn("robolectricJars")
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath)
+            }
+        }
+    }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -58,6 +70,14 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+// one configuration per Android version: in a shared one Gradle would keep only the newest
+tasks.register<Sync>("robolectricJars") {
+    listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").forEach { version ->
+        from(configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version")).apply { isTransitive = false })
+    }
+    into(layout.buildDirectory.dir("robolectric-jars"))
 }
 
 dependencies {
@@ -75,8 +95,11 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // only for the permission to keep a backup in the user's Google Drive
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.json:json:20240303")
     // screen tests on the computer (Robolectric) and the same start-up checks on a real Android (emulator in CI)
     testImplementation("org.robolectric:robolectric:4.14.1")

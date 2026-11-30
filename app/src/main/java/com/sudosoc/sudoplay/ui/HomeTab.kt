@@ -86,6 +86,7 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
             }
         }
         item("share_tip") { HintCard(vm.settings, Hints.SHARE, "In YouTube or another app, choose Share → SUDOPLAY to play or download the link.") }
+        item("pins") { PinnedRow(vm) }
         if (vm.songs.isEmpty() && !vm.loading) item("none") { EmptyState("Your library is empty. Add music to your phone, or open Discover to find songs online.") }
         order.forEachIndexed { i, id ->
             val list = data[id].orEmpty()

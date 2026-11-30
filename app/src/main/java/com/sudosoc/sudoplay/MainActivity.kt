@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
             ACTION_OPEN_PLAYER -> vm.requestPlayer()
             ACTION_SEARCH_ONLINE -> i.getStringExtra(EXTRA_QUERY)?.let { vm.onlineQuery = it; vm.wantTab = 5 }
             ACTION_PREVIEW_LINK -> i.getStringExtra(EXTRA_QUERY)?.let { vm.openPreview("", null, it) }
+            ACTION_OPEN_BACKUP -> { vm.wantSettings = "backup"; vm.wantTab = 4 }
             ACTION_OPEN_PLAYLIST -> i.getStringExtra(EXTRA_PLAYLIST)?.let { vm.wantPlaylist = it }
             "com.sudosoc.sudoplay.SHUFFLE_ALL" -> { vm.requestPlayer(); vm.whenReady { vm.shuffleAll() } }
             "com.sudosoc.sudoplay.RESUME" -> { vm.requestPlayer(); vm.whenReady { vm.resumeNow() } }
@@ -59,9 +60,16 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_PLAYER = "com.sudosoc.sudoplay.OPEN_PLAYER"
         const val ACTION_OPEN_PLAYLIST = "com.sudosoc.sudoplay.OPEN_PLAYLIST"
         const val EXTRA_PLAYLIST = "playlist"
+        const val ACTION_OPEN_BACKUP = "com.sudosoc.sudoplay.OPEN_BACKUP"
         const val ACTION_SEARCH_ONLINE = "com.sudosoc.sudoplay.SEARCH_ONLINE"
         const val ACTION_PREVIEW_LINK = "com.sudosoc.sudoplay.PREVIEW_LINK"
         const val EXTRA_QUERY = "query"
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // after an update the entries of the chosen logo are switched on; done while leaving, so nothing changes in front of you
+        if (!isChangingConfigurations) com.sudosoc.sudoplay.ui.Logos.applyLauncher(this, com.sudosoc.sudoplay.ui.Logos.chosen(this))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +77,7 @@ class MainActivity : ComponentActivity() {
         com.sudosoc.sudoplay.data.CrashLog.install(this)
         com.sudosoc.sudoplay.data.NetState.start(this)
         com.sudosoc.sudoplay.data.TagWriter.recover(this)
+        com.sudosoc.sudoplay.backup.BackupSchedule.apply(this)
         enableEdgeToEdge()
         // a screen rotation or a return from the recent apps list must not repeat "shuffle all" and the like
         if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleIntent(intent)

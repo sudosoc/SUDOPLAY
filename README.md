@@ -50,6 +50,20 @@ Android music player (Kotlin, Jetpack Compose, Media3) — local library, 10-ban
 - Downloads on Android 8/9 go to the shared Music folder; retry looks the song up again; delete/rename asks Android for permission
 - "All files access" is no longer requested
 
+## v0.23.0
+- Backup to a private space in Google Drive, or to a folder (phone, memory card, USB drive): settings, playlists, pictures, lyrics, songs and recordings. Incremental: only new or changed files are sent, moved files are not sent again, and files deleted from the phone are removed from the backup. A large number of missing files, a damaged list or another phone's backup is asked about first. Manual, daily, weekly or monthly; Wi-Fi only by default; interrupted runs resume. Restore brings back what is missing
+- Pin playlists, artists, albums and folders to Home
+- Sort inside a playlist (title, artist, newest, longest, or your own order); choose a playlist picture or get a collage of its songs
+- Voice notes and recordings have their own Library section and stay out of the music (can be switched off)
+- The SUDOPLAY logo is the default app icon; the share and "open with" entries and notifications follow the chosen logo
+- Fixed joining songs and the waveform in the audio editor
+
+### Google Drive registration (publisher, once)
+Users only choose their Google account and allow access. Before that works, whoever publishes the app registers it with Google once; the app holds no key or password:
+1. In [Google Cloud Console](https://console.cloud.google.com) create a project and enable **Google Drive API**
+2. Configure the OAuth consent screen (scope `drive.appdata`) and add the accounts that will use it as test users, or publish it
+3. Create an **OAuth client ID** of type **Android** with package `com.sudosoc.sudoplay` and the release certificate's SHA-1 (`keytool -list -v -keystore <keystore>`)
+
 ## v0.22.0
 - Share → SUDOPLAY: a YouTube (or other) link opens a small window to play, queue, download or add to a playlist; a playlist link can be added and followed. Audio and video files can be shared to the small player too
 - Followed playlists: new songs are added automatically (about twice a day and on opening the app) and optionally downloaded; songs already on the phone are not downloaded again, and nothing is ever removed. Spotify links show only about the first 100 songs

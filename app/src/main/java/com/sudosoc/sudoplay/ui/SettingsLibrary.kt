@@ -67,6 +67,7 @@ internal fun ExtrasPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBack: (
             "Ignore short tracks", if (minDur.toInt() == 0) "Show everything" else "Shorter than ${minDur.toInt()}s", minDur, 0f..120f, steps = 23,
             onDone = { s.minDurationSec.set(minDur.toInt()); vm.refreshLibrary() },
         ) { minDur = (it / 5).toInt() * 5f }
+        SwitchRow("Separate voice notes & recordings", "They get their own Voice section in the Library and stay out of the music", s.separateVoice.value) { s.separateVoice.set(it); vm.refreshLibrary() }
         NavRow(I.Folder, "Hidden folders", "${vm.hiddenFolders().size} hidden • WhatsApp audio, recordings…") { onOpen("hidden_folders") }
         RowCard(onClick = { vm.refreshLibrary() }) {
             Icon(I.RestartAlt, null, tint = t.primary)
@@ -133,8 +134,8 @@ internal fun ExtrasPage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBack: (
 internal fun HiddenFoldersPage(vm: PlayerViewModel, onBack: () -> Unit) {
     val t = LocalSudo.current
     val hidden = vm.hiddenFolders()
-    val folders = remember(vm.rawSongs) {
-        vm.rawSongs.groupBy { it.folder }.map { (f, l) -> f to l.size }.sortedBy { it.first.lowercase() }
+    val folders = remember(vm.rawSongs, vm.voice) {
+        (vm.rawSongs + vm.rawVoice).groupBy { it.folder }.map { (f, l) -> f to l.size }.sortedBy { it.first.lowercase() }
     }
     Column(Modifier.fillMaxSize()) {
         SubHeader("Hidden folders", onBack)

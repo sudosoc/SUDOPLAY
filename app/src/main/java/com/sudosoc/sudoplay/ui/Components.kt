@@ -165,7 +165,7 @@ fun artistLabel(a: String) = if (a.isBlank() || a.equals("<unknown>", true)) "Un
 @Composable
 fun SongRow(
     song: Song, vm: PlayerViewModel, onClick: () -> Unit, badge: Boolean = false,
-    pool: List<Song>? = null, extraMenu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+    pool: List<Song>? = null, subtitle: String? = null, extraMenu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
 ) {
     val t = LocalSudo.current
     val isCur = vm.current?.id == song.id
@@ -196,7 +196,7 @@ fun SongRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (badge) { SourceBadge(song.online); Spacer(Modifier.width(6.dp)) }
                 Text(
-                    (if (song.durationMs > 0) "${artistLabel(song.artist)}  •  ${fmt(song.durationMs)}" else artistLabel(song.artist)), color = t.text.copy(alpha = 0.6f),
+                    (subtitle ?: artistLabel(song.artist)).let { if (song.durationMs > 0) "$it  •  ${fmt(song.durationMs)}" else it }, color = t.text.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

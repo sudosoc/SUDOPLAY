@@ -94,6 +94,7 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
         // the open album / playlist stays open when the phone is turned
         var detail by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<Detail?, String>(save = { it?.encode().orEmpty() }, restore = { Detail.decode(it) })) { mutableStateOf<Detail?>(null) }
         LaunchedEffect(tab, detail, vm.preview != null) { vm.sel.clear() }
+        RestoredDialog()
         LaunchedEffect(vm.wantDetail) { vm.wantDetail?.let { vm.closePreview(); detail = it; vm.wantDetail = null } }
         LaunchedEffect(vm.wantPlaylist) {
             val id = vm.wantPlaylist ?: return@LaunchedEffect

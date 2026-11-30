@@ -215,7 +215,7 @@ class QuickPlayService : MediaSessionService() {
         running = this
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).setNotificationId(1002).setChannelId("quick").setChannelName(R.string.quick_channel).build()
-                .also { it.setSmallIcon(R.drawable.ic_w_note) }
+                .also { it.setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(this)) }
         )
         val p = QuickAudio.player ?: run { stopSelf(); return }
         val back = PendingIntent.getActivity(this, 1002, Intent(this, QuickPlayActivity::class.java).setAction(QuickPlayActivity.ACTION_RESUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

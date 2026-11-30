@@ -21,11 +21,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import com.sudosoc.sudoplay.R
 
-/** The logo pack: 1..20 are the new logos (1 = the main SUDOPLAY mark), 0 = the original icon. The chosen one is also the launcher icon. */
+/**
+ * The logo pack: 1..20 are the new logos ([Logos.MAIN] is SUDOPLAY's own), 0 = the original icon. The chosen one is the launcher icon,
+ * the icon other apps show under "Share" and "Open with", and the shape in the status bar.
+ */
 object Logos {
     val names = listOf(
-        "Classic", "SUDOPLAY mark", "Equalizer tile", "Neon ring", "Nebula", "Sound wave", "Note play", "Vinyl", "Spectrum", "Headphones", "White wave",
-        "Crystal", "Vortex", "Big note", "S play", "Hexagon", "Bars circle", "Play bars", "Orb", "Triangle note", "Headphone bars",
+        "Classic", "Play mark", "Equalizer tile", "Neon ring", "Nebula", "Sound wave", "Note play", "Vinyl", "Spectrum", "Headphones", "White wave",
+        "Crystal", "Vortex", "Big note", "SUDOPLAY", "Hexagon", "Bars circle", "Play bars", "Orb", "Triangle note", "Headphone bars",
     )
     private val res = listOf(
         0, R.drawable.logo_01, R.drawable.logo_02, R.drawable.logo_03, R.drawable.logo_04, R.drawable.logo_05, R.drawable.logo_06, R.drawable.logo_07,
@@ -33,18 +36,39 @@ object Logos {
         R.drawable.logo_15, R.drawable.logo_16, R.drawable.logo_17, R.drawable.logo_18, R.drawable.logo_19, R.drawable.logo_20,
     )
     val count get() = res.size - 1
-    fun drawable(n: Int) = res.getOrElse(n) { R.drawable.logo_01 }.takeIf { it != 0 } ?: R.drawable.logo_01
+    const val MAIN = 14
+    fun drawable(n: Int) = res.getOrElse(n) { R.drawable.logo_14 }.takeIf { it != 0 } ?: R.drawable.logo_14
+    /** The order they are offered in: SUDOPLAY's own first, the original icon last. */
+    val shownOrder get() = listOf(MAIN) + (1..count).filter { it != MAIN } + 0
 
-    private fun alias(n: Int) = if (n == 0) "Classic" else "Logo%02d".format(n)
+    /** The one-colour shape of logo [n] for the status bar (Android draws these in a single colour). */
+    private val small = intArrayOf(
+        R.drawable.ic_w_note, R.drawable.ic_stat_01, R.drawable.ic_stat_02, R.drawable.ic_stat_03, R.drawable.ic_stat_04, R.drawable.ic_stat_05,
+        R.drawable.ic_stat_06, R.drawable.ic_stat_07, R.drawable.ic_stat_08, R.drawable.ic_stat_09, R.drawable.ic_stat_10, R.drawable.ic_stat_11,
+        R.drawable.ic_stat_12, R.drawable.ic_stat_13, R.drawable.ic_stat_14, R.drawable.ic_stat_15, R.drawable.ic_stat_16, R.drawable.ic_stat_17,
+        R.drawable.ic_stat_18, R.drawable.ic_stat_19, R.drawable.ic_stat_20,
+    )
+    fun smallIcon(ctx: Context): Int = small[chosen(ctx)]
+    fun chosen(ctx: Context): Int = com.sudosoc.sudoplay.data.AppSettings(ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE)).appLogo.value.coerceIn(0, count)
 
-    /** Enables the launcher entry of logo [n] and disables the others (the launcher refreshes the icon after a moment). */
+    private fun launcher(n: Int) = if (n == 0) "Classic" else "Logo%02d".format(n)
+    /** The three kinds of entry that carry an icon: the launcher, "Open with" and "Share". */
+    private val entries: List<(Int) -> String> = listOf(::launcher, { n -> "Open%02d".format(n) }, { n -> "Share%02d".format(n) })
+
+    /** Makes the entries of logo [n] the enabled ones. Does nothing when they already are. */
     fun applyLauncher(ctx: Context, n: Int) {
         val pm = ctx.packageManager
-        val want = alias(n.coerceIn(0, count))
-        for (i in 0..count) {
-            val cn = ComponentName(ctx.packageName, "com.sudosoc.sudoplay." + alias(i))
-            val state = if (alias(i) == want) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            runCatching { pm.setComponentEnabledSetting(cn, state, PackageManager.DONT_KILL_APP) }
+        val want = n.coerceIn(0, count)
+        // the wanted one is switched on before the others go off, so the app never has no entry at all
+        for (i in listOf(want) + (0..count).filter { it != want }) for (name in entries) {
+            val cn = ComponentName(ctx.packageName, "com.sudosoc.sudoplay." + name(i))
+            runCatching {
+                val now = pm.getComponentEnabledSetting(cn)
+                val enabled = now == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || (now == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && i == MAIN)
+                if (enabled != (i == want)) pm.setComponentEnabledSetting(
+                    cn, if (i == want) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
+                )
+            }
         }
     }
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the phone's own backup must not carry this phone's backup identity (or its folder permission) to another one -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="backup.xml" />
+        <exclude domain="file" path="backup_hashes.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="backup.xml" />
+        <exclude domain="file" path="backup_hashes.json" />
+    </device-transfer>
+</data-extraction-rules>
