@@ -1,8 +1,11 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -93,11 +96,11 @@ private fun M3Chip(label: String, on: Boolean, onClick: () -> Unit) {
 /** Shown once after an update. */
 @Composable
 fun WhatsNew(version: String, onClose: () -> Unit) {
-    val en = listOf("Fixed: the app closed when opening a search result or pressing Download", "Sound studio: every section has ready presets, your own saved presets, and its own on/off switch", "The sound stays as you set it until you change it", "Online: search results stay when you switch screens, “Load more”, and a loading song can be cancelled", "The queue with online songs is remembered, and expired links are refreshed", "Online works even without access to your files; Back returns to the first tab")
-    val ar = listOf("اتصلّح: التطبيق كان بيقفل لما تفتح نتيجة بحث أو تضغط تحميل", "استوديو الصوت: كل قسم فيه بروفايلات جاهزة وبروفايلاتك المحفوظة وزرار تشغيل مستقل", "الصوت بيفضل زي ما ظبطته لحد ما تغيره", "أونلاين: نتايج البحث بتفضل لما تتنقل، و«حمّل المزيد»، والأغنية اللي بتحمّل تقدر تلغيها", "الدور بأغاني الأونلاين بيتحفظ، واللينكات المنتهية بتتجدد", "الأونلاين شغال حتى من غير إذن الملفات، والرجوع بيوديك لأول تبويب")
+    val en = listOf("“Open with SUDOPLAY” now plays the file in a small window over the app you are in, with seek, speed, save, edit, ringtone and share", "New audio editor screen: a large zoomable waveform, undo and redo, and a tool bar at the bottom", "One-tap styles: slowed + reverb, sped up, nightcore, karaoke, clear voice and more", "Remove a part from the middle, trim silence, maximum volume, remove vocals, play backwards, and a choice of file quality", "Audio tools: edit any file, take the sound out of a video, make a ringtone, and join songs into one with a crossfade", "After saving, share or play the new file right away")
+    val ar = listOf("«فتح بواسطة SUDOPLAY» بقى يشغّل الملف في نافذة صغيرة فوق البرنامج اللي انت فيه، بشريط تقديم وسرعة وحفظ وتعديل ونغمة ومشاركة", "محرر صوت بشكل جديد: موجة كبيرة بتتكبّر، وتراجع وإعادة، وشريط أدوات تحت", "ستايلات بدوسة واحدة: بطيء + صدى، مسرّعة، Nightcore، كاريوكي، صوت واضح وغيرها", "احذف جزء من النص، شيل السكوت، أعلى صوت، شيل صوت المغني، شغّل بالعكس، واختار جودة الملف", "أدوات الصوت: عدّل أي ملف، طلّع الصوت من فيديو، اعمل نغمة، وادمج أغاني في ملف واحد بتداخل ناعم", "بعد الحفظ شارك الملف الجديد أو شغّله على طول")
     AlertDialog(
         onDismissRequest = onClose, title = { Text(if (Tr.ar) "الجديد في $version" else "What's new in $version") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { (if (Tr.ar) ar else en).forEach { Text("• $it") } } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { (if (Tr.ar) ar else en).forEach { Text("• $it") } } },
         confirmButton = { TextButton(onClose) { Text("Got it") } },
     )
 }

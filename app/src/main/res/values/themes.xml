@@ -1,4 +1,13 @@
 <resources>
+    <!-- the small "open with" player: see-through, so the other app shows around it -->
+    <style name="Theme.SudoPlay.Popup" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
     <color name="sudo_bg">#0E0F14</color>
     <style name="Theme.SudoPlay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/sudo_bg</item>

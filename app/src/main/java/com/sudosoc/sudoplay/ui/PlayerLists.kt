@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
@@ -135,12 +136,31 @@ internal fun LyricsView(vm: PlayerViewModel) {
     }
 }
 
+private data class QueueRow(val key: String, val index: Int, val song: Song)
+
 @Composable
 internal fun QueueList(vm: PlayerViewModel) {
     val t = LocalSudo.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (vm.queueIndex - 2).coerceAtLeast(0))
     var menuFor by remember { mutableStateOf<Int?>(null) }
+    // the same song can be in the queue twice, so a row is named by the song and which copy it is
+    val base = remember(vm.queue) {
+        val seen = HashMap<Long, Int>()
+        vm.queue.mapIndexed { i, s -> val n = seen.getOrDefault(s.id, 0); seen[s.id] = n + 1; QueueRow("q${s.id}_$n", i, s) }
+    }
+    var rows by remember(base) { mutableStateOf(base) }
+    val reorder = rememberDragReorder(
+        state, 1,
+        move = { from, to -> if (from in rows.indices && to in rows.indices) rows = rows.toMutableList().also { it.add(to, it.removeAt(from)) } },
+        drop = {
+            val moved = rows.withIndex().filter { it.value.index != it.index }
+            // one row was carried somewhere: it is the one that travelled furthest
+            moved.maxByOrNull { abs(it.value.index - it.index) }?.let { vm.moveInQueue(it.value.index, it.index) }
+            rows = base
+        },
+    )
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().sudoPanel(RoundedCornerShape(24.dp)), state = state) {
         item("queue_head") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,21 +169,26 @@ internal fun QueueList(vm: PlayerViewModel) {
                 TextButton({ vm.clearQueueKeepCurrent() }, enabled = vm.queue.size > 1) { Text("Clear") }
             }
         }
-        itemsIndexed(vm.queue) { i, s ->
-            val cur = i == vm.queueIndex
+        itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
+            val s = r.song
+            val cur = r.index == vm.queueIndex
             Row(
-                Modifier.fillMaxWidth().clickable { vm.jumpTo(i) }.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
+                Modifier.fillMaxWidth().dragged(reorder, r.key).then(if (reorder.key == r.key) Modifier.background(t.bgTop) else Modifier)
+                    .clickable { vm.jumpTo(r.index) }.padding(start = 4.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (rows.size > 1) DragHandle(reorder, r.key) else Spacer(Modifier.width(10.dp))
                 Artwork(s, Modifier.size(42.dp), 96, 10.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.title, color = if (cur) t.primary else t.text, fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(artistLabel(s.artist), color = t.text.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { menuFor = i }) { Icon(I.MoreVert, "More options", tint = t.text.copy(alpha = 0.7f)) }
+                IconButton(onClick = { menuFor = r.index }) { Icon(I.MoreVert, "More options", tint = t.text.copy(alpha = 0.7f)) }
             }
         }
+    }
+    Box(Modifier.align(Alignment.BottomCenter)) { UndoHost(vm.undo) }
     }
     menuFor?.let { i ->
         val s = vm.queue.getOrNull(i)

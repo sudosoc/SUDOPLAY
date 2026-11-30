@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,8 +54,13 @@ fun fmt(ms: Long): String {
 fun rememberArt(song: Song?, size: Int): State<Bitmap?> {
     val ctx = LocalContext.current
     val ver = CoverStore.version
-    return produceState<Bitmap?>(null, song?.id, size, ver) {
+    return produceState<Bitmap?>(null, song?.id, size, ver, ArtLoader.epoch) {
         value = if (song == null) null else withContext(Dispatchers.IO) { ArtLoader.load(ctx, song.artUrl?.let { android.net.Uri.parse(it) } ?: song.uri, size) }
+        // an online cover that did not arrive is asked for once more while it is still on screen
+        if (value == null && song?.artUrl != null) {
+            kotlinx.coroutines.delay(61_000)
+            value = withContext(Dispatchers.IO) { ArtLoader.load(ctx, android.net.Uri.parse(song.artUrl), size) }
+        }
     }
 }
 

@@ -1,0 +1,8 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule: { interval: weekly }
+    # only the extractor changes often enough to be worth a weekly pull request
+    allow:
+      - dependency-name: "com.github.TeamNewPipe:NewPipeExtractor"

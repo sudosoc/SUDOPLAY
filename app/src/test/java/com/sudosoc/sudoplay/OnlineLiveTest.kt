@@ -27,6 +27,8 @@ class OnlineLiveTest {
         }
     }
 
+    private val broken = ArrayList<String>()
+
     private fun probe(name: String, svc: org.schabi.newpipe.extractor.StreamingService, filter: String, q: String) {
         try {
             val info = SearchInfo.getInfo(svc, svc.searchQHFactory.fromQuery(q, listOf(filter), ""))
@@ -50,13 +52,16 @@ class OnlineLiveTest {
                 } catch (e: Throwable) { println("PROBE $name resolve '${first.name.take(30)}' FAILED: ${generateSequence<Throwable>(e) { it.cause }.joinToString(" <- ") { it.javaClass.simpleName + ":" + it.message?.take(100) }}") }
             }
             println("PROBE $name RESULT ok=$ok")
-        } catch (e: Throwable) { println("PROBE $name FAILED: ${e.javaClass.simpleName}: ${e.message?.take(200)}") }
+            if (ok == 0) broken += name
+        } catch (e: Throwable) { println("PROBE $name FAILED: ${e.javaClass.simpleName}: ${e.message?.take(200)}"); broken += name }
     }
 
-    @org.junit.Ignore("needs internet; run by hand to see whether YouTube/SoundCloud extraction still works")
     @Test fun live() {
+        // needs internet: runs only in the weekly "Extractor check" workflow (or by hand with LIVE_TEST=1)
+        org.junit.Assume.assumeTrue(System.getenv("LIVE_TEST") == "1")
         NewPipe.init(dl, Localization.DEFAULT)
         probe("YouTube", ServiceList.YouTube, "videos", "adele hello official audio")
         probe("SoundCloud", ServiceList.SoundCloud, "tracks", "chill beats")
+        org.junit.Assert.assertTrue("No audio could be resolved from: $broken — NewPipeExtractor probably needs an update", broken.isEmpty())
     }
 }

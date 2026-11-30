@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,9 +31,7 @@ fun DownloadsTab(vm: PlayerViewModel) {
         val q = foldForSearch(query)
         if (q.isBlank()) all else all.filter { foldForSearch(it.title).contains(q) || foldForSearch(it.artist).contains(q) }
     }
-    var confirmDelete by remember { mutableStateOf<List<Song>?>(null) }
-    var editing by remember { mutableStateOf<Song?>(null) }
-    SelectionActions(vm, listOf(SelAction("Delete from phone", { I.Delete }, danger = true) { confirmDelete = it }))
+    SelectionActions(vm, listOf(SelAction("Delete from phone", { I.Delete }, danger = true) { vm.deleteAsk = it }))
     val totalMin = list.sumOf { it.durationMs } / 60_000
     val mb = remember(list) { list.sumOf { s -> runCatching { java.io.File(s.path).length() }.getOrDefault(0L) } / 1_048_576 }
 
@@ -87,50 +86,8 @@ fun DownloadsTab(vm: PlayerViewModel) {
                 EmptyState("Nothing downloaded yet. Tap Download on any online song, or open an imported playlist and download it all.")
             }
             items(list, key = { "dl_" + it.id }) { s ->
-                SongRow(s, vm, onClick = { vm.play(list, list.indexOf(s)) }, pool = list) { close ->
-                    SheetAction(I.Edit, "Fix name, cover & lyrics…") { close(); editing = s }
-                    SheetAction(I.Delete, "Delete from phone", danger = true) { close(); confirmDelete = listOf(s) }
-                }
+                SongRow(s, vm, onClick = { vm.play(list, list.indexOf(s)) }, pool = list)
             }
         }
-    }
-
-    confirmDelete?.let { del ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text(if (del.size == 1) "Delete this song?" else "Delete ${del.size} songs?") },
-            text = { Text("The file${if (del.size == 1) "" else "s"} will be removed from your phone. Playlists keep ${if (del.size == 1) "it" else "them"} as online songs, so you can download again later.") },
-            confirmButton = {
-                TextButton({
-                    confirmDelete = null
-                    vm.deleteDownloads(del) { n ->
-                        android.widget.Toast.makeText(ctx, Tr.t(if (n == del.size) "Deleted $n" else "Deleted $n of ${del.size}"), android.widget.Toast.LENGTH_LONG).show()
-                        vm.sel.drop(del.map { it.id }.toSet())
-                    }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton({ confirmDelete = null }) { Text("Cancel") } },
-        )
-    }
-    editing?.let { song ->
-        var title by remember(song.id) { mutableStateOf(song.title) }
-        var artist by remember(song.id) { mutableStateOf(song.artist.takeUnless { it.equals("<unknown>", true) }.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { editing = null }, title = { Text("Fix details") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") })
-                    OutlinedTextField(artist, { artist = it }, singleLine = true, label = { Text("Artist") })
-                    Text("Saves the name, then looks up the cover and lyrics by it.", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    val s0 = song; editing = null
-                    vm.fixDownload(s0, title.trim().ifBlank { s0.title }, artist.trim()) { android.widget.Toast.makeText(ctx, Tr.t(it), android.widget.Toast.LENGTH_LONG).show() }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
-        )
     }
 }

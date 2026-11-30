@@ -33,7 +33,9 @@ import java.util.concurrent.TimeUnit
 /** One thing the user can pick when downloading: a file or stream with its own format / bitrate. */
 class DlOption(val label: String, val url: String, val ext: String, val hls: Boolean)
 
-class DlJob(val id: Long, val title: String, val artist: String, val option: DlOption, val playlistId: String?) {
+class DlJob(val id: Long, val title: String, val artist: String, var option: DlOption, val playlistId: String?) {
+    /** The link has to be looked up (again) before downloading: after a restart, or on retry. */
+    @Volatile var needsResolve = false
     var progress by mutableFloatStateOf(0f)
     var state by mutableStateOf("Queued")      // Queued / Downloading / Done / Failed / Cancelled
     var error by mutableStateOf<String?>(null)
@@ -68,31 +70,48 @@ object DownloadCenter {
 
     // ---------- unfinished downloads survive the app being closed ----------
     private fun persist() {
-        runCatching {
-            val a = org.json.JSONArray()
-            jobs.filter { it.active && it.srcUrl.isNotBlank() }.forEach { j ->
-                a.put(org.json.JSONObject().put("t", j.title).put("a", j.artist).put("u", j.srcUrl).put("k", j.srcKind).put("th", j.thumb ?: "")
-                    .put("d", j.durSec).put("p", j.playlistId ?: "").put("o", org.json.JSONArray(j.origIds)))
-            }
-            ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).edit().putString("dl_queue", a.toString()).apply()
-        }
+        runCatching { ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).edit().putString("dl_queue", encodeQueue(jobs.toList())).apply() }
     }
-    /** Called once at start: picks up what was still downloading when the app was closed. */
-    fun restore() {
-        val raw = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString("dl_queue", null) ?: return
-        scope.launch {
-            kotlinx.coroutines.delay(4000)   // let the library load first, so files that are already on the phone are recognised
-            runCatching {
-                val a = org.json.JSONArray(raw)
-                for (i in 0 until a.length()) {
-                    val x = a.getJSONObject(i)
-                    val kind = runCatching { OnlineKind.valueOf(x.optString("k")) }.getOrDefault(OnlineKind.Link)
-                    val item = OnlineItem(kind, x.optString("t"), x.optString("a"), x.optString("th").ifBlank { null }, x.optLong("d"), x.optString("u"))
-                    val a2 = x.optJSONArray("o"); val ids = if (a2 == null) emptyList() else List(a2.length()) { a2.getLong(it) }
-                    withContext(Dispatchers.Main) { restart(item, x.optString("p").ifBlank { null }, ids, null) }
-                }
+
+    /** Everything still wanted: running, waiting and failed downloads (not finished or cancelled ones). */
+    internal fun encodeQueue(list: List<DlJob>): String {
+        val a = org.json.JSONArray()
+        list.filter { (it.active || it.state == "Failed") && it.srcUrl.isNotBlank() }.forEach { j ->
+            a.put(org.json.JSONObject().put("t", j.title).put("a", j.artist).put("u", j.srcUrl).put("k", j.srcKind).put("th", j.thumb ?: "")
+                .put("d", j.durSec).put("p", j.playlistId ?: "").put("o", org.json.JSONArray(j.origIds))
+                .put("f", j.state == "Failed").put("e", j.error ?: ""))
+        }
+        return a.toString()
+    }
+
+    private val UNRESOLVED = DlOption("", "", "m4a", false)
+
+    internal fun decodeQueue(raw: String, firstId: Long = 1): List<DlJob> = runCatching {
+        val a = org.json.JSONArray(raw)
+        List(a.length()) { i ->
+            val x = a.getJSONObject(i)
+            DlJob(firstId + i, x.optString("t"), x.optString("a"), UNRESOLVED, x.optString("p").ifBlank { null }).apply {
+                srcUrl = x.optString("u"); srcKind = x.optString("k", "Link"); thumb = x.optString("th").ifBlank { null }; durSec = x.optLong("d")
+                val o = x.optJSONArray("o"); origIds = if (o == null) emptyList() else List(o.length()) { o.getLong(it) }
+                needsResolve = true
+                if (x.optBoolean("f")) { state = "Failed"; error = x.optString("e").ifBlank { null } }
             }
         }
+    }.getOrDefault(emptyList())
+
+    private var restoredOnce = false
+    /** Called once at start: what was unfinished is back in the list at once, and carries on. */
+    fun restore() {
+        if (restoredOnce) return
+        restoredOnce = true
+        val raw = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString("dl_queue", null) ?: return
+        val saved = decodeQueue(raw, next)
+        next += saved.size
+        jobs.addAll(saved)
+        val running = saved.filter { it.active }
+        if (running.isNotEmpty()) startService()
+        // the library loads first, so files that are already on the phone are recognised
+        running.forEach { run(it, startDelayMs = 4000) }
     }
 
     // ---------- never twice: a second tap while the first is still looking for a source (or already downloading) does nothing ----------
@@ -222,18 +241,42 @@ object DownloadCenter {
         } else job.origIds = extraIds
         jobs.add(0, job)
         persist()
-        // the notification is a bonus: if the system refuses to start the service, the download itself still runs
-        runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java)) }
+        startService()
+        run(job)
+    }
+
+    /** The notification is a bonus: if the system refuses to start the service, the download itself still runs. */
+    private fun startService() { runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java)) } }
+
+    private fun itemOf(j: DlJob) = OnlineItem(runCatching { OnlineKind.valueOf(j.srcKind) }.getOrDefault(OnlineKind.Link), j.title, j.artist, j.thumb, j.durSec, j.srcUrl)
+
+    private fun run(job: DlJob, startDelayMs: Long = 0) {
+        job.cancelled = false
         job.job = scope.launch {
+            if (startDelayMs > 0) kotlinx.coroutines.delay(startDelayMs)
             gate.withPermit {
                 try {
+                    if (job.needsResolve) {
+                        val item = itemOf(job)
+                        val have = withContext(Dispatchers.Main) { alreadySaved(item, job.origIds.firstOrNull()) }
+                        if (have != null) {
+                            withContext(Dispatchers.Main) { onAlreadyHave(item, job.origIds.firstOrNull(), have, job.playlistId) }
+                            job.songId = have; job.progress = 1f; job.state = "Done"
+                            return@withPermit
+                        }
+                        // no connection means waiting, not failing
+                        awaitNet(job)
+                        job.option = best(item) ?: job.option.takeIf { it.url.isNotBlank() }
+                            ?: throw java.io.IOException("Couldn't find a downloadable source")
+                        job.needsResolve = false
+                    }
                     job.state = "Downloading"
-                    val uri = if (option.hls) saveHls(job) else saveProgressive(job)
+                    val uri = if (job.option.hls) saveHls(job) else saveProgressive(job)
                     job.songId = ContentUris.parseId(uri)
                     job.progress = 1f; job.state = "Done"
                     withContext(Dispatchers.Main) { onSaved(job) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    job.state = "Cancelled"
+                    if (job.state != "Failed") job.state = "Cancelled"
                 } catch (e: Throwable) {
                     job.state = "Failed"; job.error = com.sudosoc.sudoplay.online.Friendly.of(e)
                 } finally { persist() }
@@ -242,29 +285,25 @@ object DownloadCenter {
     }
 
     fun cancel(j: DlJob) { j.cancelled = true; j.job?.cancel(); if (j.active) j.state = "Cancelled"; persist() }
-    fun clearFinished() { jobs.removeAll { !it.active } }
+    fun clearFinished() { jobs.removeAll { !it.active }; persist() }
 
-    /** "Retry": looks the song up again, so an expired link is replaced and the cover and details are kept. */
+    /** "Retry": the same row runs again; the link is looked up afresh when we know where the song came from. */
     fun retry(j: DlJob) {
-        jobs.remove(j)
-        val item = if (j.srcUrl.isBlank()) null
-        else OnlineItem(runCatching { OnlineKind.valueOf(j.srcKind) }.getOrDefault(OnlineKind.Link), j.title, j.artist, j.thumb, j.durSec, j.srcUrl)
-        if (item == null) enqueue(j.title, j.artist, j.option, j.playlistId, null, j.origIds) else restart(item, j.playlistId, j.origIds, j.option)
+        if (j.active || blockedByWifiOnly()) return
+        if (isBusyWith(jobKeys(j))) { toast("Already downloading — see Downloads"); return }
+        j.needsResolve = j.srcUrl.isNotBlank()
+        j.error = null; j.progress = 0f; j.state = "Queued"
+        persist()
+        startService()
+        run(j)
     }
 
-    private fun restart(item: OnlineItem, playlistId: String?, ids: List<Long>, fallback: DlOption?) {
-        if (blockedByWifiOnly()) return
-        val keys = keysOf(item, ids.firstOrNull())
-        if (isBusyWith(keys)) return
-        pending.addAll(keys)
-        scope.launch {
-            val option = best(item) ?: fallback
-            withContext(Dispatchers.Main) {
-                keys.forEach { pending.remove(it) }
-                if (option == null) toast("Couldn't find a downloadable source for " + item.title.take(40))
-                else enqueue(item.title, item.subtitle.substringBefore(" • "), option, playlistId, item, ids)
-            }
+    /** Android limits how long background downloads may run: stop cleanly, keep them listed, and let the user resume. */
+    fun pauseAll() {
+        jobs.filter { it.active }.forEach { j ->
+            j.error = "Android paused background downloads — tap retry"; j.state = "Failed"; j.cancelled = true; j.job?.cancel()
         }
+        persist()
     }
 
     // ---------- output file (MediaStore, so the library sees it) ----------

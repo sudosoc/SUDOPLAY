@@ -14,6 +14,15 @@ class PlaylistStore(ctx: Context) {
     /** Called with a song id whenever it is added to a playlist (the view model uses it to remember online songs). */
     var onAdd: ((Long) -> Unit)? = null
 
+    companion object {
+        @Volatile private var one: PlaylistStore? = null
+        /** The app and the playback service (same process) must edit the same list, or one would overwrite the other. */
+        fun shared(ctx: Context): PlaylistStore = one ?: synchronized(this) { one ?: PlaylistStore(ctx.applicationContext).also { one = it } }
+    }
+
+    /** Told after every change (the notification's heart follows favourites). */
+    var onChange: (() -> Unit)? = null
+
     init {
         load()
         if (items.none { it.id == FAV_ID }) items.add(0, Playlist(FAV_ID, "Favorites", emptyList()))
@@ -55,7 +64,18 @@ class PlaylistStore(ctx: Context) {
     fun isFav(songId: Long) = get(FAV_ID)?.songIds?.contains(songId) == true
 
     fun toggleFav(songId: Long) {
+        // a file that is not in the library cannot be listed again later
+        if (ExternalIds.matches(songId)) return
         if (isFav(songId)) removeSong(FAV_ID, songId) else addSong(FAV_ID, songId)
+    }
+
+    fun remapIds(map: Map<Long, Long>) {
+        var changed = false
+        for (i in items.indices) {
+            val ids = items[i].songIds.map { map[it] ?: it }.distinct()
+            if (ids != items[i].songIds) { items[i] = items[i].copy(songIds = ids); changed = true }
+        }
+        if (changed) save()
     }
 
     private fun update(id: String, f: (Playlist) -> Playlist) {
@@ -81,5 +101,6 @@ class PlaylistStore(ctx: Context) {
             arr.put(JSONObject().put("id", p.id).put("name", p.name).put("songs", JSONArray(p.songIds)))
         }
         AsyncFile.write(file, arr.toString())
+        onChange?.invoke()
     }
 }

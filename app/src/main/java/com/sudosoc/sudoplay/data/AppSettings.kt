@@ -22,6 +22,18 @@ class StringSetting(private val prefs: SharedPreferences, private val key: Strin
 
 /** Every user-facing option, persisted in SharedPreferences. */
 class AppSettings(prefs: SharedPreferences) {
+    // Once, when updating to 0.20: the four library tabs become one "Library" tab. Each can be switched on again.
+    init {
+        if (!prefs.getBoolean("nav_v2", false)) {
+            val old = prefs.getInt("last_tab", -1)
+            prefs.edit().putBoolean("nav_v2", true)
+                .remove("n_songs").remove("n_albums").remove("n_browse").remove("n_playlists")
+                .apply {
+                    if (old in 0..3) { putInt("last_tab", 8); putInt("lib_section", if (old == 3) 4 else old) }
+                }.apply()
+        }
+    }
+
     // Appearance
     val theme = StringSetting(prefs, "theme", "aurora")
     val playerTheme = StringSetting(prefs, "player_theme", "classic")
@@ -78,7 +90,8 @@ class AppSettings(prefs: SharedPreferences) {
     val lectureMode = BoolSetting(prefs, "lec_on", true)
     val lectureMinutes = IntSetting(prefs, "lec_min", 10)
     // Smart output
-    val deviceEq = BoolSetting(prefs, "dev_eq_v2", false)   // opt-in: by default one sound stays until you change it
+    val deviceEq = BoolSetting(prefs, "dev_eq_v2", false)
+    val updateCheck = BoolSetting(prefs, "update_check", true)   // opt-in: by default one sound stays until you change it
     val resumeOnConnect = BoolSetting(prefs, "dev_resume", false)
 
     val clipCredit = StringSetting(prefs, "clip_credit", "")
@@ -99,14 +112,16 @@ class AppSettings(prefs: SharedPreferences) {
     val lastTab = IntSetting(prefs, "last_tab", -1)
     val lastBackup = StringSetting(prefs, "last_backup", "")
     val songSort = IntSetting(prefs, "sort_songs", 0)
+    val navLibrary = BoolSetting(prefs, "n_library", true)
+    val libSection = IntSetting(prefs, "lib_section", 0)
     val navHome = BoolSetting(prefs, "n_home", true)
     /** Home sections, top to bottom, and the ones switched off (comma-separated ids). */
     val homeOrder = StringSetting(prefs, "home_order", "continue,mix,most,favs,added,downloads,unplayed,stats")
     val homeHidden = StringSetting(prefs, "home_hidden", "")
-    val navSongs = BoolSetting(prefs, "n_songs", true)
-    val navAlbums = BoolSetting(prefs, "n_albums", true)
-    val navBrowse = BoolSetting(prefs, "n_browse", true)
-    val navPlaylists = BoolSetting(prefs, "n_playlists", true)
+    val navSongs = BoolSetting(prefs, "n_songs", false)
+    val navAlbums = BoolSetting(prefs, "n_albums", false)
+    val navBrowse = BoolSetting(prefs, "n_browse", false)
+    val navPlaylists = BoolSetting(prefs, "n_playlists", false)
     val navOnline = BoolSetting(prefs, "n_online", true)
     val navDownloads = BoolSetting(prefs, "n_downloads", true)
     /** bottom | top | left | right */

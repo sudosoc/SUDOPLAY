@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -223,6 +224,8 @@ internal fun NavBarPage(vm: PlayerViewModel, onBack: () -> Unit) {
         }
         SectionLabel("Tabs")
         SwitchRow("Home", "Greeting, continue listening, your mixes — sections you can reorder", s.navHome.value) { s.navHome.set(it) }
+        SwitchRow("Library", "Songs, albums, artists, folders and playlists in one tab", s.navLibrary.value) { s.navLibrary.set(it) }
+        RowCard { TitleSub("Separate tabs", "Switch these on if you prefer them on the bar. Five tabs or fewer keep every name visible.", Modifier.weight(1f)) }
         SwitchRow("Songs", "Your whole library, sortable and searchable", s.navSongs.value) { s.navSongs.set(it) }
         SwitchRow("Albums", "Cover grid of your albums", s.navAlbums.value) { s.navAlbums.set(it) }
         SwitchRow("Browse", "Artists and folders", s.navBrowse.value) { s.navBrowse.set(it) }

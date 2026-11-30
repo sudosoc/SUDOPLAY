@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,17 +14,42 @@ android {
         applicationId = "com.sudosoc.sudoplay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.18.0"
+        versionCode = 27
+        versionName = "0.21.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // The same key for every release, so an update installs over the old version. It comes from keystore.properties on a
+    // developer machine or from environment variables in CI; it is never stored in the repository.
+    val keyFile = rootProject.file("keystore.properties")
+    val keyProps = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use { load(it) } }
+    fun secret(property: String, env: String): String? = keyProps.getProperty(property) ?: System.getenv(env)?.takeIf { it.isNotBlank() }
+    val storePath = secret("storeFile", "SIGNING_STORE_FILE")
+
+    signingConfigs {
+        if (storePath != null) create("fixed") {
+            storeFile = file(storePath)
+            storePassword = secret("storePassword", "SIGNING_PASSWORD")
+            keyAlias = secret("keyAlias", "SIGNING_KEY_ALIAS") ?: "sudoplay"
+            keyPassword = secret("keyPassword", "SIGNING_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Signed with the debug key so you and your friends can install it directly.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // without the fixed key (a pull request, a fresh clone) the debug key is used, and CI refuses to publish that
+            signingConfig = signingConfigs.findByName("fixed") ?: signingConfigs.getByName("debug")
         }
     }
+    lint {
+        // Media3 marks most of its API "unstable"; the files that use it opt in for the Kotlin compiler, which lint does not read
+        // (ProduceState… is a known false positive here: every flagged block does assign `value`)
+        disable += listOf("UnsafeOptInUsageError", "ProduceStateDoesNotAssignValue")
+    }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -46,9 +73,20 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("com.google.guava:guava:33.3.1-android")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // screen tests on the computer (Robolectric) and the same start-up checks on a real Android (emulator in CI)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core:1.6.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:rules:1.6.1")
 }

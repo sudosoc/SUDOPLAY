@@ -21,7 +21,7 @@ object PlaylistImport {
 
     // ---------------- text / file ----------------
     fun parseText(name: String, raw: String): ImpList {
-        val text = raw.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
+        val text = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val lines = text.lines().map { it.trim() }
         return when {
             lines.any { it.startsWith("#EXTINF", true) } -> ImpList(name, parseM3u(lines))

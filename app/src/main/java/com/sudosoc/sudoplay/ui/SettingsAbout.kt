@@ -1,5 +1,6 @@
 package com.sudosoc.sudoplay.ui
 
+import com.sudosoc.sudoplay.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -109,6 +110,14 @@ internal fun AboutPage(vm: PlayerViewModel, onBack: () -> Unit) {
                     g.lines.forEach { Text("•  $it", color = t.text.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp)) }
                 }
             }
+        }
+
+        SectionLabel("Updates")
+        SwitchRow("Check for new versions", "Once a day, asks GitHub which release is the latest. Nothing about you is sent", s.updateCheck.value) { s.updateCheck.set(it) }
+        RowCard(onClick = { vm.checkForUpdate(asked = true) }) {
+            Icon(I.Refresh, null, tint = t.primary)
+            Spacer(Modifier.width(12.dp))
+            TitleSub("Check now", "v$APP_VERSION", Modifier.weight(1f))
         }
 
         SectionLabel("Your privacy")

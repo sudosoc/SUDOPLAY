@@ -18,13 +18,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-/** Parameters + analysis results shared between the audio thread and the UI (same process). */
-object FxBus {
-    const val BANDS = 32
-
-    @Volatile var levels = FloatArray(BANDS)
-    @Volatile var lastUpdate = 0L
-
+/** What one [FxProcessor] should do to the sound. The player's lives in [FxBus]; the audio editor makes its own. */
+open class FxParams {
+    /** Extra linear gain applied before the limiter (the editor's volume and fade preview). */
+    @Volatile var outGain = 1f
     @Volatile var enabled = false
     @Volatile var widthOn = false
     @Volatile var width = 1f
@@ -51,12 +48,8 @@ object FxBus {
     @Volatile var limiter = true
     @Volatile var pVersion = 0
 
-    /** Loudness-normalisation gain (linear) the processor glides towards, and the per-song gains found by the analyser (dB, by media id). */
+    /** Loudness-normalisation gain (linear) the processor glides towards. */
     @Volatile var targetGain = 1f
-    val gains = java.util.concurrent.ConcurrentHashMap<String, Float>()
-
-    /** Last 256 mono samples, for the oscilloscope view. */
-    @Volatile var scope = FloatArray(256)
 
     fun set(s: FxState) {
         enabled = s.enabled
@@ -70,11 +63,29 @@ object FxBus {
     }
 }
 
+/** Parameters + analysis results shared between the audio thread and the UI (same process). */
+object FxBus : FxParams() {
+    const val BANDS = 32
+
+    @Volatile var levels = FloatArray(BANDS)
+    @Volatile var lastUpdate = 0L
+    /** Per-song loudness gains found by the analyser (dB, by media id). */
+    val gains = java.util.concurrent.ConcurrentHashMap<String, Float>()
+    /** Last 256 mono samples, for the oscilloscope view. */
+    @Volatile var scope = FloatArray(256)
+}
+
 /**
  * Pass-through PCM processor (16-bit, mono/stereo) that adds stereo width, a Schroeder-style reverb and a feedback echo,
  * and feeds a 1024-point FFT so the UI can show the live spectrum. No permissions needed.
  */
-class FxProcessor : BaseAudioProcessor() {
+class FxProcessor(
+    /** False for the crossfade's second player: it must not drive the visualisers. */
+    private val analyse: Boolean = true,
+    private val params: FxParams = FxBus,
+) : BaseAudioProcessor() {
+    /** The second player keeps the loudness gain of the song it is finishing. */
+    @Volatile var fixedGain: Float? = null
     private class Comb(len: Int) { val buf = FloatArray(len.coerceAtLeast(8)); var idx = 0; var store = 0f }
     private class Allpass(len: Int) { val buf = FloatArray(len.coerceAtLeast(8)); var idx = 0 }
 
@@ -95,7 +106,7 @@ class FxProcessor : BaseAudioProcessor() {
     private var live = IntArray(0)                              // indices of bands that actually do something
     private var bqVersion = -1
     private fun updateBiquads() {
-        val f = FxBus.pf; val g = FxBus.pg; val q = FxBus.pq; val t = FxBus.pt; val e = FxBus.pe
+        val f = params.pf; val g = params.pg; val q = params.pq; val t = params.pt; val e = params.pe
         val on = ArrayList<Int>()
         for (i in 0 until nb) {
             if (!com.sudosoc.sudoplay.data.Biquad.active(t[i], e[i], g[i])) continue
@@ -104,7 +115,7 @@ class FxProcessor : BaseAudioProcessor() {
             on.add(i)
         }
         live = on.toIntArray()
-        bqVersion = FxBus.pVersion
+        bqVersion = params.pVersion
     }
     private fun biquad(c: Int, x0: Float): Float {
         var x = x0.toDouble()
@@ -153,6 +164,7 @@ class FxProcessor : BaseAudioProcessor() {
         apR.forEach { it.buf.fill(0f); it.idx = 0 }
         rp = 0
         env = 0f
+        fixedGain?.let { curGain = it }
         bz.forEach { ch2 -> ch2.forEach { it.fill(0.0) } }
         bqVersion = -1
     }
@@ -164,31 +176,32 @@ class FxProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(n)
         val frames = n / (2 * ch)
 
-        val on = FxBus.enabled
-        val wOn = on && FxBus.widthOn && ch == 2
-        val width = FxBus.width
-        val rOn = on && FxBus.reverbOn
-        val fb = 0.70f + 0.26f * FxBus.room
-        val damp = 0.05f + 0.6f * FxBus.damp
-        val rm = FxBus.reverbMix
-        val eOn = on && FxBus.echoOn
-        val delay = (FxBus.echoMs * sr / 1000).coerceIn(1, echoL.size - 1)
-        val efb = FxBus.echoFb
-        val emix = FxBus.echoMix
-        val bal = FxBus.balance
+        val on = params.enabled
+        val wOn = on && params.widthOn && ch == 2
+        val width = params.width
+        val rOn = on && params.reverbOn
+        val fb = 0.70f + 0.26f * params.room
+        val damp = 0.05f + 0.6f * params.damp
+        val rm = params.reverbMix
+        val eOn = on && params.echoOn
+        val delay = (params.echoMs * sr / 1000).coerceIn(1, echoL.size - 1)
+        val efb = params.echoFb
+        val emix = params.echoMix
+        val bal = params.balance
         val lGain = if (on && bal > 0f) 1f - bal else 1f
         val rGain = if (on && bal < 0f) 1f + bal else 1f
-        val swap = on && FxBus.swap && ch == 2
-        val cOn = on && FxBus.compOn
-        val camt = FxBus.compAmt
+        val swap = on && params.swap && ch == 2
+        val cOn = on && params.compOn
+        val camt = params.compAmt
         val thr = 0.55f - 0.45f * camt
         val ratio = 2f + 8f * camt
         val makeup = 1f / (thr + (1f - thr) / ratio)
-        val tgt = FxBus.targetGain
-        val pEq = on && FxBus.pOn
-        val pre = FxBus.pPre
-        val lim = FxBus.limiter
-        if (pEq && bqVersion != FxBus.pVersion) updateBiquads()
+        val tgt = fixedGain ?: params.targetGain
+        val gainOut = params.outGain
+        val pEq = on && params.pOn
+        val pre = params.pPre
+        val lim = params.limiter
+        if (pEq && bqVersion != params.pVersion) updateBiquads()
 
         var pos = inB.position()
         for (f in 0 until frames) {
@@ -246,9 +259,10 @@ class FxProcessor : BaseAudioProcessor() {
                 r = r * (1f - 0.25f * rm) + wr * rm
             }
 
+            if (gainOut != 1f) { l *= gainOut; r *= gainOut }
             if (lim) { l = softClip(l); r = softClip(r) }
             ring[rp] = (l + r) * 0.5f
-            if ((rp and 7) == 0) { scopeBuf[scopeIdx] = ring[rp]; if (++scopeIdx >= scopeBuf.size) { scopeIdx = 0; FxBus.scope = scopeBuf.copyOf() } }
+            if (analyse && (rp and 7) == 0) { scopeBuf[scopeIdx] = ring[rp]; if (++scopeIdx >= scopeBuf.size) { scopeIdx = 0; FxBus.scope = scopeBuf.copyOf() } }
             if (++rp >= N) { rp = 0; analyze() }
 
             out.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
@@ -265,6 +279,7 @@ class FxProcessor : BaseAudioProcessor() {
     }
 
     private fun analyze() {
+        if (!analyse) return
         for (i in 0 until N) { re[i] = ring[i] * win[i]; im[i] = 0f }
         fft()
         val bands = FxBus.BANDS

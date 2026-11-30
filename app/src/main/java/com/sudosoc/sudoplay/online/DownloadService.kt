@@ -41,7 +41,11 @@ class DownloadService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                 .createNotificationChannel(NotificationChannel("downloads", "Downloads", NotificationManager.IMPORTANCE_LOW))
         }
-        if (Build.VERSION.SDK_INT >= 29) startForeground(77, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(77, notif())
+        // Android 12+ may refuse a foreground start (background app, daily limit used up): the download goes on without the notification
+        val foreground = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(77, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(77, notif())
+        }.isSuccess
+        if (!foreground) { stopSelf(); return START_NOT_STICKY }
         if (loop?.isActive != true) loop = scope.launch {
             while (isActive && DownloadCenter.activeCount > 0) {
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(77, notif())
@@ -52,6 +56,14 @@ class DownloadService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /** Android 15: a data-sync service gets about six hours a day and must stop when told to, or the app is killed. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        DownloadCenter.pauseAll()
+        loop?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() { loop?.cancel(); super.onDestroy() }
