@@ -130,6 +130,9 @@ class EditorTest {
         assertEquals(0 to 1000, AudioRender.slice(0, 1000, 1000, 0, 5_000_000))
         assertEquals(250 to 750, AudioRender.slice(1_000_000, 1000, 1000, 1_250_000, 1_750_000))
         val (a, b) = AudioRender.slice(0, 1000, 1000, 3_000_000, 4_000_000); assertEquals(a, b)
+        // "to the end of the song", as joining and the waveform ask for it
+        assertEquals(0 to 4096, AudioRender.slice(0, 4096, 44_100, 0, Long.MAX_VALUE / 2))
+        assertEquals(0 to 4096, AudioRender.slice(200_000_000, 4096, 48_000, 0, Long.MAX_VALUE / 2))
     }
 
     @Test fun selectionStaysSensible() {

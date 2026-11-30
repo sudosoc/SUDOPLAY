@@ -189,7 +189,8 @@ internal fun BackupPage(vm: PlayerViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SubHeader("Backup & restore", onBack)
-        SectionLabel("Backup")
+        AutoBackupSection(vm)
+        SectionLabel("One file")
         HintLine("One file with your settings, EQ scenes, playlists and play counts. Restoring restarts the app.")
         RowCard(onClick = { saver.launch("sudoplay-backup.json") }) {
             Icon(I.Collections, null, tint = t.primary)

@@ -262,20 +262,25 @@ internal fun PlayerViewModel.applyLibraryFilters() {
     val hid = hiddenFolders()
     val list = if (hid.isEmpty()) rawSongs else rawSongs.filter { it.folder !in hid }
     songs = list; flushReady()
-    byId = rawSongs.associateBy { it.id }   // a hidden song that is already queued can still resolve
+    voice = if (hid.isEmpty()) rawVoice else rawVoice.filter { it.folder !in hid }
+    voiceIds = rawVoice.mapTo(HashSet()) { it.id }
+    byId = (rawSongs + rawVoice).associateBy { it.id }   // a hidden song that is already queued can still resolve
 }
 
 internal fun PlayerViewModel.usedSongIds(): Set<Long> = buildSet {
     store.items.forEach { addAll(it.songIds) }
     addAll(plays.keys); addAll(recent); addAll(bookmarks.keys); addAll(olib.localIds())
+    addAll(com.sudosoc.sudoplay.data.CoverStore.songIds(ctx))
     QueueStore.load(prefs)?.items?.forEach { if (it.online == null) add(it.id) }
     prefs.all.keys.forEach { k -> if (k.startsWith("lec_") || k.startsWith("lecs_")) k.substringAfter('_').toLongOrNull()?.let(::add) }
 }.filterTo(HashSet()) { it > 0 }
 
 internal fun PlayerViewModel.reconcileIds() {
-    if (!hasLibraryAccess || rawSongs.isEmpty()) return
+    if (!hasLibraryAccess || (rawSongs.isEmpty() && rawVoice.isEmpty())) return
+    // a restore has replaced the files and the app is about to start again: what is in memory must not be written over them
+    if (com.sudosoc.sudoplay.backup.BackupRunner.state.restored != null) return
     val saved = songIndex.load()
-    val now = rawSongs.associate { it.id to com.sudosoc.sudoplay.data.SongPrint.of(it) }
+    val now = (rawSongs + rawVoice).associate { it.id to com.sudosoc.sudoplay.data.SongPrint.of(it) }
     val used = usedSongIds()
     val map = com.sudosoc.sudoplay.data.SongIds.plan(saved, now, used)
     if (map.isNotEmpty()) applyIdMap(map)
@@ -293,6 +298,7 @@ internal fun PlayerViewModel.applyIdMap(map: Map<Long, Long>) {
     fun m(id: Long) = map[id] ?: id
     store.remapIds(map)
     olib.remapLocal(map)
+    com.sudosoc.sudoplay.data.CoverStore.remap(ctx, map)
     plays = plays.entries.associate { m(it.key) to it.value }
     recent = recent.map(::m).distinct()
     bookmarks = bookmarks.entries.associate { m(it.key) to it.value }
@@ -313,7 +319,7 @@ internal fun PlayerViewModel.applyIdMap(map: Map<Long, Long>) {
 }
 
 fun PlayerViewModel.smart(kind: Smart): List<Song> = when (kind) {
-    Smart.Recent -> recent.mapNotNull { byId[it] }
+    Smart.Recent -> recent.mapNotNull { byId[it] }.filter { it.id !in voiceIds }
     Smart.Most -> songs.filter { (plays[it.id] ?: 0) > 0 }.sortedByDescending { plays[it.id] ?: 0 }.take(100)
     Smart.Added -> songs.sortedByDescending { it.dateAdded }.take(100)
     Smart.Unplayed -> songs.filter { (plays[it.id] ?: 0) == 0 }

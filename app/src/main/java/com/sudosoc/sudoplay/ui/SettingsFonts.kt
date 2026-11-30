@@ -189,7 +189,7 @@ internal fun LogosPage(vm: PlayerViewModel, onBack: () -> Unit) {
             }
         }
         SectionLabel("Choose")
-        val all = (1..Logos.count).toList() + 0
+        val all = Logos.shownOrder
         all.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { n ->

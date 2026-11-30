@@ -60,5 +60,22 @@ object CoverStore {
 
     fun count(ctx: Context) = dir(ctx).listFiles()?.size ?: 0
 
+    /** Files were put in the folder from outside (a restore). */
+    fun reload() = changed()
+
+    /** Songs got new numbers (new phone, moved files): their pictures follow them. */
+    fun remap(ctx: Context, map: Map<Long, Long>) {
+        val d = dir(ctx)
+        // two steps, so swapped numbers don't overwrite each other
+        val moved = map.mapNotNull { (old, new) ->
+            val f = File(d, "s$old.jpg")
+            if (!f.exists()) null else File(d, "s$old.moving").takeIf { f.renameTo(it) }?.let { it to File(d, "s$new.jpg") }
+        }
+        moved.forEach { (from, to) -> to.delete(); from.renameTo(to) }
+        if (moved.isNotEmpty()) changed()
+    }
+
+    fun songIds(ctx: Context): List<Long> = dir(ctx).list().orEmpty().mapNotNull { if (it.startsWith("s") && it.endsWith(".jpg")) it.drop(1).dropLast(4).toLongOrNull() else null }
+
     private fun changed() { ArtLoader.clearCache(); version++ }
 }

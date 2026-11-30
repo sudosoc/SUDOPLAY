@@ -28,7 +28,7 @@ class DownloadService : Service() {
         val n = DownloadCenter.activeCount
         val pct = (DownloadCenter.avgProgress() * 100).toInt()
         return NotificationCompat.Builder(this, "downloads")
-            .setSmallIcon(R.drawable.ic_w_note)
+            .setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(this))
             .setContentTitle(if (n > 0) "Downloading $n item${if (n == 1) "" else "s"}" else "Downloads finished")
             .setContentText(if (n > 0) "$pct%" else null)
             .setProgress(100, pct, n > 0 && pct == 0)

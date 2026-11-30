@@ -70,11 +70,12 @@ sealed interface Detail {
 
 /** Library sections, in the order of the chips. */
 const val LIB_PLAYLISTS = 4
+const val LIB_VOICE = 5
 
 /** One tab for everything on the phone. */
 @Composable
 fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
-    val section = vm.settings.libSection.value.coerceIn(0, LIB_PLAYLISTS)
+    val section = vm.settings.libSection.value.coerceIn(0, LIB_VOICE).let { if (it == LIB_VOICE && vm.voice.isEmpty()) 0 else it }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -82,7 +83,8 @@ fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PillButton("Search all", I.Search) { vm.showSearch = true }
-            listOf("Songs" to I.MusicNote, "Albums" to I.PhotoLibrary, "Artists" to I.Person, "Folders" to I.Folder, "Playlists" to I.QueueMusic)
+            (listOf("Songs" to I.MusicNote, "Albums" to I.PhotoLibrary, "Artists" to I.Person, "Folders" to I.Folder, "Playlists" to I.QueueMusic) +
+                (if (vm.voice.isNotEmpty()) listOf("Voice" to I.Mic) else emptyList()))
                 .forEachIndexed { i, (name, icon) -> PillButton(name, icon, filled = section == i) { if (section != i) { vm.sel.clear(); vm.settings.libSection.set(i); vm.haptics.tick() } } }
         }
         holder.SaveableStateProvider(section) {
@@ -91,7 +93,39 @@ fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
                 1 -> AlbumsTab(vm, titled = false, onOpen = onOpen)
                 2 -> ArtistList(vm, onOpen)
                 3 -> FolderList(vm, onOpen)
+                LIB_VOICE -> VoiceList(vm)
                 else -> PlaylistsTab(vm, titled = false, onOpen = onOpen)
+            }
+        }
+    }
+}
+
+/** Voice notes and recordings, newest first, with the day each one arrived. */
+@Composable
+private fun VoiceList(vm: PlayerViewModel) {
+    val t = LocalSudo.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var longest by rememberSaveable { mutableStateOf(false) }
+    val list = remember(vm.voice, query, longest) {
+        searched(vm.voice, query) { it.title + " " + it.folder }.let { l -> if (longest) l.sortedByDescending { it.durationMs } else l }
+    }
+    Column(Modifier.fillMaxSize()) {
+        SearchField(query, "Search recordings") { query = it }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillButton(if (longest) "Longest" else "Newest", I.SwapVert) { longest = !longest }
+            Spacer(Modifier.weight(1f))
+            Text("${list.size}", color = t.text.copy(alpha = 0.6f))
+        }
+        HintCard(vm.settings, Hints.VOICE, "Voice notes and recordings stay here, out of your music and shuffle. You can switch this off in Settings, Library.")
+        if (list.isEmpty()) EmptyState("Nothing matches “$query”", "Clear search") { query = "" }
+        else {
+            val state = rememberLazyListState()
+            val day = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+            LazyColumn(Modifier.fillMaxSize(), state = state) {
+                itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
+                    val line = remember(s) { day.format(java.util.Date(s.dateAdded * 1000)) + " • " + s.folder.substringAfterLast('/') }
+                    SongRow(s, vm, onClick = { vm.play(list, i) }, pool = list, subtitle = line)
+                }
             }
         }
     }
@@ -245,7 +279,7 @@ fun AlbumsTab(vm: PlayerViewModel, titled: Boolean = true, onOpen: (Detail) -> U
                             }
                         }
                     }
-                    if (menu) GroupSheet(vm, name, "${songs.first().artist} • ${songs.size}", songs.sortedBy { it.track }) { menu = false }
+                    if (menu) GroupSheet(vm, name, "${songs.first().artist} • ${songs.size}", songs.sortedBy { it.track }, Detail.Album(songs.first().albumId, name)) { menu = false }
                     Text(name, color = t.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     Text("${songs.first().artist} • ${songs.size}", color = t.text.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -292,7 +326,7 @@ private fun FolderList(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
                 }
                 IconButton({ menu = true }) { Icon(I.MoreVert, "More options", tint = t.text.copy(alpha = 0.7f)) }
             }
-            if (menu) GroupSheet(vm, path.substringAfterLast('/').ifEmpty { path }, "${songs.size} songs", songs.sortedBy { it.title.lowercase() }) { menu = false }
+            if (menu) GroupSheet(vm, path.substringAfterLast('/').ifEmpty { path }, "${songs.size} songs", songs.sortedBy { it.title.lowercase() }, Detail.Folder(path)) { menu = false }
         }
     }
 }
@@ -320,7 +354,7 @@ private fun ArtistList(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
                     }
                     IconButton({ menu = true }) { Icon(I.MoreVert, "More options", tint = t.text.copy(alpha = 0.7f)) }
                 }
-                if (menu) GroupSheet(vm, artistLabel(name), "${songs.size} songs", songs.sortedBy { it.title.lowercase() }) { menu = false }
+                if (menu) GroupSheet(vm, artistLabel(name), "${songs.size} songs", songs.sortedBy { it.title.lowercase() }, Detail.Artist(name)) { menu = false }
             }
         }
     }
@@ -336,6 +370,7 @@ fun PlaylistsTab(vm: PlayerViewModel, titled: Boolean = true, onOpen: (Detail) -
     var renaming by remember { mutableStateOf<com.sudosoc.sudoplay.data.Playlist?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var exporting by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickCover = rememberCoverPicker()
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
         val id = exporting; exporting = null
         if (uri != null && id != null) {
@@ -377,10 +412,7 @@ fun PlaylistsTab(vm: PlayerViewModel, titled: Boolean = true, onOpen: (Detail) -
             items(shownLists, key = { it.id }) { p ->
                 var menu by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().clickable { onOpen(Detail.Pl(p.id)) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val first = remember(p.songIds, vm.songs, vm.olib.version) { p.songIds.firstNotNullOfOrNull { vm.entrySong(it) } }
-                    if (p.id == FAV_ID) Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(t.primary, t.secondary))), contentAlignment = Alignment.Center) {
-                        Icon(I.Favorite, null, tint = t.onAccent)
-                    } else Artwork(first, Modifier.size(54.dp), 128, 14.dp)
+                    PlaylistArt(vm, p.id, p.songIds, Modifier.size(54.dp), 14.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = t.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -390,6 +422,10 @@ fun PlaylistsTab(vm: PlayerViewModel, titled: Boolean = true, onOpen: (Detail) -
                     if (menu) SudoSheet({ menu = false }, title = p.name, subtitle = "${p.songIds.size} songs") { close ->
                         SheetAction(I.PlayArrow, "Play", enabled = p.songIds.isNotEmpty()) { close(); vm.playList(vm.playlistSongs(p.id), 0) }
                         SheetAction(I.Shuffle, "Shuffle", enabled = p.songIds.isNotEmpty()) { close(); vm.playList(vm.playlistSongs(p.id), 0, true) }
+                        val pinned = Pins.isPinned(vm.settings, Detail.Pl(p.id))
+                        SheetAction(I.PushPin, if (pinned) "Unpin from Home" else "Pin to Home") { close(); Pins.toggle(vm.settings, Detail.Pl(p.id)) }
+                        SheetAction(I.Image, "Choose a picture") { close(); pickCover(p.id) }
+                        if (com.sudosoc.sudoplay.data.PlaylistCovers.file(context, p.id).exists()) SheetAction(I.Refresh, "Use the songs' covers") { close(); com.sudosoc.sudoplay.data.PlaylistCovers.reset(context, p.id) }
                         if (p.id != FAV_ID) SheetAction(I.Edit, "Rename") { close(); renaming = p }
                         SheetAction(I.FileOpen, "Export as .m3u", enabled = p.songIds.isNotEmpty()) { close(); exporting = p.id; exporter.launch(p.name.replace('/', ' ') + ".m3u8") }
                         if (p.id != FAV_ID) SheetAction(I.Delete, "Delete", danger = true) {
@@ -464,7 +500,7 @@ fun NameDialog(title: String, onDismiss: () -> Unit, confirm: String = "Create",
 @Composable
 fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
     val t = LocalSudo.current
-    val (title, list) = when (detail) {
+    val (title, unsorted) = when (detail) {
         is Detail.Album -> detail.name to vm.songs.filter { it.albumId == detail.id }.sortedBy { it.track }
         is Detail.Artist -> detail.name to vm.songs.filter { it.artist == detail.name }.sortedBy { it.title.lowercase() }
         is Detail.Folder -> detail.path.substringAfterLast('/').ifEmpty { detail.path } to vm.songs.filter { it.folder == detail.path }.sortedBy { it.title.lowercase() }
@@ -474,12 +510,28 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
             (vm.store.get(detail.id)?.name ?: "Playlist") to vm.playlistSongs(detail.id)
         }
     }
+    val sort = if (detail is Detail.Pl) plSort(vm.settings, detail.id) else PlSort.Mine
+    val list = remember(unsorted, sort) { sortPlaylist(unsorted, sort) }
+    var sorting by remember { mutableStateOf(false) }
+    var covering by remember { mutableStateOf(false) }
+    val pickCover = rememberCoverPicker()
     var adding by rememberSaveable { mutableStateOf(false) }
     var syncing by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(top = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(I.ArrowBack, null, tint = t.text) }
-            Text(title, color = t.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail is Detail.Pl) vm.store.get(detail.id)?.let { p ->
+                PlaylistArt(vm, p.id, p.songIds, Modifier.size(46.dp).clickable { covering = true }, 12.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(title, color = t.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (detail !is Detail.SmartList) {
+                val pinned = Pins.isPinned(vm.settings, detail)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                IconButton({ toastText(ctx, if (Pins.toggle(vm.settings, detail)) "Pinned to Home" else "Removed from Home"); vm.haptics.tick() }) {
+                    Icon(I.PushPin, Tr.t(if (pinned) "Unpin from Home" else "Pin to Home"), tint = if (pinned) t.primary else t.text.copy(alpha = 0.45f))
+                }
+            }
         }
         val isPl = detail is Detail.Pl
         if (detail is Detail.Pl) SelectionActions(vm, listOf(SelAction("Remove from playlist", { I.PlaylistRemove }, danger = true) { removeFromPlaylist(vm, detail.id, it) }))
@@ -487,6 +539,7 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Play", I.PlayArrow, filled = true) { vm.playList(list, 0) }
             PillButton("Shuffle", I.Shuffle) { vm.playList(list, 0, true) }
+            if (isPl && list.size > 1) PillButton(if (sort == PlSort.Mine) "Sort" else sort.title, I.Sort, filled = sort != PlSort.Mine) { sorting = true }
             if (isPl) PillButton("Add songs", I.Add) { adding = true }
             if (detail is Detail.Pl && detail.id != FAV_ID) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -507,7 +560,7 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
         if (list.isEmpty()) EmptyState(if (isPl) "Nothing here yet. Add songs from anywhere, or import a playlist." else "Nothing here yet")
         else if (found.isEmpty()) EmptyState("Nothing matches “$query”", "Clear search") { query = "" }
         // a playlist can be rearranged when all of it is on screen and nothing is being selected
-        val movable = detail is Detail.Pl && query.isBlank() && !vm.sel.active && list.size > 1
+        val movable = detail is Detail.Pl && sort == PlSort.Mine && query.isBlank() && !vm.sel.active && list.size > 1
         var order by remember(list) { mutableStateOf(list) }
         val state = rememberLazyListState()
         val reorder = rememberDragReorder(
@@ -536,8 +589,22 @@ fun DetailScreen(vm: PlayerViewModel, detail: Detail, onBack: () -> Unit) {
             if (detail !is Detail.Pl) FastScroller(state, rows.size, if (detail is Detail.Artist || detail is Detail.Folder) { i -> indexLetter(rows.getOrNull(i)?.title.orEmpty()) } else null)
         }
     }
+    if (sorting && detail is Detail.Pl) SudoSheet({ sorting = false }, title = "Sort this playlist") { close ->
+        PlSort.entries.forEach { o -> SheetAction(if (o == sort) I.Check else I.Sort, o.title, selected = o == sort) { setPlSort(vm.settings, detail.id, o); close() } }
+        if (sort != PlSort.Mine) HintLine("Choose “My order” to drag songs again.")
+    }
+    if (covering && detail is Detail.Pl) CoverSheet(detail.id, title, pickCover) { covering = false }
     if (syncing && detail is Detail.Pl) SyncSheet(vm, detail.id) { syncing = false }
     if (adding && detail is Detail.Pl) AddSongsDialog(vm, detail.id) { adding = false }
+}
+
+@Composable
+private fun CoverSheet(id: String, name: String, pick: (String) -> Unit, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    SudoSheet(onDismiss, title = "Playlist picture", subtitle = name) { close ->
+        SheetAction(I.Image, "Choose a picture") { close(); pick(id) }
+        if (com.sudosoc.sudoplay.data.PlaylistCovers.file(ctx, id).exists()) SheetAction(I.Refresh, "Use the songs' covers") { close(); com.sudosoc.sudoplay.data.PlaylistCovers.reset(ctx, id) }
+    }
 }
 
 /** Pick songs from the phone and put them into one playlist, all at once. */

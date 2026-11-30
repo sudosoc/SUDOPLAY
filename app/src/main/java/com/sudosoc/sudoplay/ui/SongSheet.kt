@@ -91,7 +91,7 @@ fun PlaylistPickerSheet(vm: PlayerViewModel, songs: List<Song>, onDone: () -> Un
 
 /** Menu for a whole album / artist / folder / queue: play it, queue it, put all of it in a playlist. */
 @Composable
-fun GroupSheet(vm: PlayerViewModel, title: String, subtitle: String, songs: List<Song>, onDismiss: () -> Unit) {
+fun GroupSheet(vm: PlayerViewModel, title: String, subtitle: String, songs: List<Song>, pin: Detail? = null, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var picker by remember { mutableStateOf(false) }
     if (picker) { PlaylistPickerSheet(vm, songs) { picker = false; onDismiss() }; return }
@@ -105,5 +105,9 @@ fun GroupSheet(vm: PlayerViewModel, title: String, subtitle: String, songs: List
         SheetAction(I.QueueMusic, "Add to queue", enabled = songs.isNotEmpty()) { vm.addToQueueAll(songs); toastText(ctx, "Added to queue"); close() }
         SheetAction(I.PlaylistAdd, "Add to playlist…", enabled = songs.isNotEmpty()) { picker = true }
         if (songs.any { it.online }) SheetAction(I.Download, "Download") { vm.downloadSongs(songs); close() }
+        if (pin != null) {
+            val pinned = Pins.isPinned(vm.settings, pin)
+            SheetAction(I.PushPin, if (pinned) "Unpin from Home" else "Pin to Home") { Pins.toggle(vm.settings, pin); close() }
+        }
     }
 }

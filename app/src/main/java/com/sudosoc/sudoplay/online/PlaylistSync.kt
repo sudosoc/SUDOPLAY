@@ -168,7 +168,7 @@ object PlaylistSync {
             val open = Intent(ctx, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_PLAYLIST).putExtra(MainActivity.EXTRA_PLAYLIST, r.playlistId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val n = NotificationCompat.Builder(ctx, "sync")
-                .setSmallIcon(R.drawable.ic_w_note)
+                .setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(ctx))
                 .setContentTitle(r.name)
                 .setContentText(Tr.t(if (r.added == 1) "1 new song" else "${r.added} new songs"))
                 .setContentIntent(PendingIntent.getActivity(ctx, r.playlistId.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

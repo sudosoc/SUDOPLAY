@@ -89,7 +89,9 @@ class CarLibrary(private val ctx: Context) {
     /** The queue saved from last time, ready to play; an online song that is about to play gets a fresh link. */
     suspend fun savedQueue(): Triple<List<MediaItem>, Int, Long>? {
         val saved = QueueStore.load(prefs) ?: return null
-        val byId = songs().associateBy { it.id }
+        // the saved queue may hold voice notes too, which the car's folders do not list
+        val all = runCatching { MusicRepository(ctx).loadAudio(0).let { it.songs + it.voice } }.getOrDefault(emptyList())
+        val byId = all.associateBy { it.id }
         val resolved = QueueStore.resolve(saved) { q ->
             val song = byId[q.id] ?: q.online?.song
             song?.let { it to q.online?.origin }

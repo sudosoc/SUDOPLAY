@@ -179,6 +179,15 @@ class PlaybackService : MediaLibraryService() {
             .build()
         playlists.onChange = { handler.post { updateButtons() } }
         updateButtons()
+        // the status bar shows the chosen logo (without this, the player library's own default picture)
+        notifications.setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(this))
+        setMediaNotificationProvider(notifications)
+        getSharedPreferences("sudoplay", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(logoWatch)
+    }
+
+    private val notifications by lazy { androidx.media3.session.DefaultMediaNotificationProvider(this) }
+    private val logoWatch = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "app_logo") notifications.setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(this))
     }
 
     // ---- the favorite button on the notification, the lock screen and in the car ----
@@ -276,6 +285,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("sudoplay", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(logoWatch)
         cancelSleep()
         releaseEffects()
         playlists.onChange = null

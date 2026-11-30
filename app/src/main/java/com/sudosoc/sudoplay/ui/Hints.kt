@@ -19,6 +19,7 @@ object Hints {
     const val QUEUE = "queue"
     const val EDITOR = "editor"
     const val SHARE = "share"
+    const val VOICE = "voice"
 
     fun seen(s: AppSettings, id: String) = id in s.hintsSeen.value.split(',')
     fun dismiss(s: AppSettings, id: String) { if (!seen(s, id)) s.hintsSeen.set((s.hintsSeen.value.split(',').filter { it.isNotBlank() } + id).joinToString(",")) }

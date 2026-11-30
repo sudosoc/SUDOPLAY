@@ -521,7 +521,9 @@ object AudioRender {
 
     /** Which frames [from, to) of a decoded block (starting at [ptsUs]) fall inside the selection. */
     fun slice(ptsUs: Long, frames: Int, sampleRate: Int, startUs: Long, endUs: Long): Pair<Int, Int> {
-        fun frameAt(us: Long) = ((us - ptsUs) * sampleRate / 1_000_000L).coerceIn(0L, frames.toLong()).toInt()
+        // "to the very end" is a huge number: it is capped before multiplying, which would otherwise overflow
+        val blockUs = (frames + 1L) * 1_000_000L / sampleRate.coerceAtLeast(1)
+        fun frameAt(us: Long) = ((us - ptsUs).coerceIn(0L, blockUs) * sampleRate / 1_000_000L).coerceIn(0L, frames.toLong()).toInt()
         return frameAt(startUs) to frameAt(endUs)
     }
 

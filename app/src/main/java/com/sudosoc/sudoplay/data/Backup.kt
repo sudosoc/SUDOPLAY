@@ -7,7 +7,8 @@ import java.io.File
 
 /** One JSON file with every setting, scene, play count and playlist (online songs included), so a new phone (or a reinstall) can pick up where you left off. */
 object Backup {
-    fun export(ctx: Context, prefs: SharedPreferences): String {
+    /** [pictures] = playlist pictures inside the text. [onPhone] describes the songs here, so the index is complete even if the app was not opened lately. */
+    fun export(ctx: Context, prefs: SharedPreferences, pictures: Boolean = true, onPhone: Map<Long, SongPrint> = emptyMap()): String {
         val p = JSONObject()
         for ((k, v) in prefs.all) {
             val o = JSONObject()
@@ -26,9 +27,20 @@ object Backup {
         // online songs inside playlists travel too (the "downloaded as" map does not: file ids differ on another phone)
         val ol = runCatching { File(ctx.filesDir, "onlinelib.json").takeIf { it.exists() }?.readText() }.getOrNull() ?: ""
         // what each song number means, so another phone can find the same files under its own numbers
-        val index = File(ctx.filesDir, SongIndex.FILE).takeIf { it.exists() }?.readText() ?: ""
+        var index = File(ctx.filesDir, SongIndex.FILE).takeIf { it.exists() }?.readText() ?: ""
+        if (onPhone.isNotEmpty()) {
+            // what was saved describes ids that may be parked or gone, so it wins; sorted so an unchanged phone gives an unchanged text
+            val all = onPhone + SongIndex.decode(index)
+            index = SongIndex.encode(all.toSortedMap())
+        }
         val subs = File(ctx.filesDir, "subscriptions.json").takeIf { it.exists() }?.readText() ?: ""
-        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).put("songindex", index).put("subs", subs).toString()
+        return JSONObject().put("app", "SUDOPLAY").put("version", 1).put("prefs", p).put("playlists", pl).put("onlinelib", ol).put("songindex", index).put("subs", subs).put("covers", if (pictures) pictures(ctx) else JSONObject()).toString()
+    }
+
+    private fun pictures(ctx: Context): JSONObject {
+        val o = JSONObject()
+        File(ctx.filesDir, PlaylistCovers.FOLDER).listFiles()?.forEach { o.put(it.name, java.util.Base64.getEncoder().encodeToString(it.readBytes())) }
+        return o
     }
 
     /** Returns true when the file was a valid SUDOPLAY backup and has been applied (restart the app afterwards). */
@@ -66,6 +78,11 @@ object Backup {
         val subs = root.optString("subs", "")
         val subsFile = File(ctx.filesDir, "subscriptions.json")
         if (subs.isBlank()) subsFile.delete() else subsFile.writeText(subs)
+        root.optJSONObject("covers")?.let { covers ->
+            val dir = File(ctx.filesDir, PlaylistCovers.FOLDER).apply { mkdirs() }
+            for (name in covers.keys()) if (Regex("[A-Za-z0-9-]+\\.jpg").matches(name))
+                runCatching { File(dir, name).writeBytes(java.util.Base64.getDecoder().decode(covers.getString(name))) }
+        }
         SubStore.forget()
         e.commit()
         true

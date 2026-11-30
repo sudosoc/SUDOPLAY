@@ -88,6 +88,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Everything MediaStore returned (before hidden folders are applied). */
     var rawSongs by mutableStateOf<List<Song>>(emptyList()); internal set
     var songs by mutableStateOf<List<Song>>(emptyList()); internal set
+    /** Voice notes and recordings: kept out of the music, shown in their own section. */
+    var voice by mutableStateOf<List<Song>>(emptyList()); internal set
+    internal var rawVoice: List<Song> = emptyList()
+    internal var voiceIds: Set<Long> = emptySet()
     var loading by mutableStateOf(false); internal set
     internal var byId: Map<Long, Song> = emptyMap()
     internal var refreshJob: Job? = null
@@ -379,9 +383,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             loading = true
             val minDur = settings.minDurationSec.value
-            val list = withContext(Dispatchers.IO) { runCatching { repo.loadSongs(minDur) }.getOrDefault(emptyList()) }
+            val separate = settings.separateVoice.value
+            val audio = withContext(Dispatchers.IO) { runCatching { repo.loadAudio(minDur, separate) }.getOrDefault(com.sudosoc.sudoplay.data.MusicRepository.Audio(emptyList(), emptyList())) }
+            val list = audio.songs
+            rawVoice = audio.voice
             rawSongs = list
-            CoverStore.registerSongs(list)
+            CoverStore.registerSongs(list + audio.voice)
             applyLibraryFilters()
             reconcileIds()
             loading = false
@@ -427,12 +434,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             lyrics = null
             viewModelScope.launch {
                 val l = withContext(Dispatchers.IO) {
-                    runCatching { LyricsLoader.load(ctx, cur) ?: if (settings.autoLyrics.value) LyricsFetcher.fetch(ctx, cur) else null }.getOrNull()
+                    runCatching { LyricsLoader.load(ctx, cur) ?: if (settings.autoLyrics.value && cur.id !in voiceIds) LyricsFetcher.fetch(ctx, cur) else null }.getOrNull()
                 }
                 if (lyricsFor == cur.id) lyrics = l
             }
         }
-        if (cur != null && isPlaying && cur.id != lastCounted && settings.countPlays.value) {
+        if (cur != null && isPlaying && cur.id != lastCounted && settings.countPlays.value && cur.id !in voiceIds) {
             lastCounted = cur.id
             plays = plays + (cur.id to ((plays[cur.id] ?: 0) + 1))
             recent = (listOf(cur.id) + recent.filter { it != cur.id }).take(50)
