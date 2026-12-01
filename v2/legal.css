@@ -1,0 +1,23 @@
+@font-face{font-family:Changa;src:url(../fonts/changa.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Rubik;src:url(../fonts/rubik.woff2) format("woff2");font-weight:300 900;font-display:swap}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:linear-gradient(#0f2d33,#071a23 520px) #071a23;color:#f6fefc;color-scheme:dark}
+body{font:400 17px/1.75 Rubik,system-ui,sans-serif;padding:0 20px}
+header,main{width:min(720px,100%);margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding-block:16px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;font:800 1.2rem Changa,sans-serif}
+.brand img{border-radius:10px}
+.get{background:#51e8b2;color:#0a0c12;font-weight:700;font-size:.9rem;text-decoration:none;border-radius:99px;padding:6px 16px}
+h1,h2{font-family:Changa,Rubik,sans-serif;line-height:1.2}
+h1{font-size:clamp(2.4rem,8vw,3.6rem);margin-top:36px}
+h2{font-size:1.45rem;margin-top:36px;padding-top:24px;border-top:1px solid #ffffff1c;margin-bottom:10px}
+p,li{color:#f6fefcc4}
+p+p{margin-top:12px}
+ul{padding-inline-start:22px;margin-block:10px}
+li{margin-bottom:6px}
+b{color:#f6fefc}
+a{color:#7ff0c8}
+code{font-size:.85em;word-break:break-all}
+.soft{font-size:.92rem;margin-top:8px}
+footer{display:flex;flex-wrap:wrap;gap:18px;border-top:1px solid #ffffff1c;margin-top:48px;padding-block:26px 40px;font-size:.92rem}
+:focus-visible{outline:3px solid #51e8b2;outline-offset:3px}
