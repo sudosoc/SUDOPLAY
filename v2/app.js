@@ -166,7 +166,7 @@ function page() {
 <main id="top">
 <div class="wrap hero"><div>
 <h1>${t('<span>مزيكتك.</span><span>على مزاجك.</span>', '<span>Your music.</span><span>Your mood.</span>')}</h1>
-<p class="lead soft">${t('مشغّل أندرويد بيشغّل اللي على موبايلك واللي أونلاين، بإكولايزر بجد وثيمات بتتحرك مع الأغنية. جرّبه هنا قبل ما تنزّله.', 'An Android player for the music on your phone and online, with a real equalizer and themes that move with the song. Try it right here first.')}</p>
+<p class="lead soft">${t('مشغّل أندرويد بيشغّل اللي على موبايلك واللي أونلاين، بإكولايزر بجد وثيمات كل واحد بصورته. جرّبه هنا قبل ما تنزّله.', 'An Android player for the music on your phone and online, with a real equalizer and themes with their own artwork. Try it right here first.')}</p>
 <div class="row">${dlBtn()}<button class="ghost" data-do="try">${ic('play')}${t('شغّل وجرّب', 'Press play')}</button></div>
 <p class="meta" data-ver></p>
 <div class="orbs" role="group" aria-label="${t('اختار ثيم', 'Pick a theme')}">${THEMES.map(x => `<button class="orb" data-theme="${x.id}" style="--o1:${x.c[3]};--o2:${x.c[4]}" aria-label="${t(x.ar, x.en)}" title="${t(x.ar, x.en)}"></button>`).join('')}</div>
@@ -182,9 +182,9 @@ ${controls()}<div class="mini"><button data-do="style"></button><button data-do=
 </div></div>
 <p class="tip">${t('دوس مرتين على الغلاف للتشغيل والإيقاف، واسحبه يمين أو شمال تغيّر الأغنية. المزيكا هنا متولّدة في المتصفح للعرض.', 'Double-tap the cover to play or pause, swipe it to change songs. The music here is generated in your browser for the demo.')}</p></div></div>
 
-<section id="themes" class="wrap">${head(t('كل ثيم جو تاني', 'Every theme is a different room'), t('دوس على أي واحد وشوف الصفحة كلها بتتقلب. في التطبيق أكتر من 80 ثيم: متحركة وزجاجية ومتدرجة وسادة.', 'Tap one and the whole page changes. The app has more than 80: live, glass, gradient and solid.'))}
-<div class="themes">${THEMES.map(x => `<button class="theme" data-theme="${x.id}" style="--t1:${x.c[0]};--t2:${x.c[1]};--ta:${x.c[3]};--tb:${x.c[4]};--ti:${x.c[5]}"><i></i><i></i><u></u><span>${t(x.ar, x.en)}<small>${x.light ? t('فاتح', 'Light') : t('متحرك', 'Live')}</small></span></button>`).join('')}</div>
-<div class="styles"><h3>${t('وشكل المشغّل كمان (فيه أكتر من 50 في التطبيق)', 'The player changes too (50+ designs in the app)')}</h3><div class="row">${STYLES.map(([k, a, e]) => `<button class="chip" data-style-pick="${k}">${t(a, e)}</button>`).join('')}</div></div></section>
+<section id="themes" class="wrap">${head(t('كل ثيم جو تاني', 'Every theme is a different room'), t('دوس على أي واحد وشوف الصفحة كلها بتتقلب. في التطبيق 40 ثيم، كل واحد بألوانه وصورته وشكل المشغّل بتاعه، ومعاهم 6 ثيمات بسيطة.', 'Tap one and the whole page changes. The app has 40, each with its own colours, artwork and player design, plus 6 plain ones.'))}
+<div class="themes">${THEMES.map(x => `<button class="theme" data-theme="${x.id}" style="--t1:${x.c[0]};--t2:${x.c[1]};--ta:${x.c[3]};--tb:${x.c[4]};--ti:${x.c[5]}"><i></i><i></i><u></u><span>${t(x.ar, x.en)}<small>${x.light ? t('فاتح', 'Light') : t('غامق', 'Dark')}</small></span></button>`).join('')}</div>
+<div class="styles"><h3>${t('وشكل المشغّل كمان (فيه 15 تصميم في التطبيق)', 'The player changes too (15 designs in the app)')}</h3><div class="row">${STYLES.map(([k, a, e]) => `<button class="chip" data-style-pick="${k}">${t(a, e)}</button>`).join('')}</div></div></section>
 
 <section id="sound" class="wrap">${head(t('اسحب الموجة بإيدك', 'Shape the sound with your finger'), t('شغّل أغنية وحرّك النقط، وهتسمع الفرق فورًا. التطبيق فيه إكولايزر 10 باند وباص ومساحة وصدى وضغط صوت، وبيحفظ إعداد لكل سماعة لو تحب.', 'Play a song, drag the dots and hear it change. The app adds a 10-band equalizer, bass, space, reverb and compression, with a profile per headphones if you want.'))}
 <div class="panel studio"><canvas id="eq" role="img" aria-label="${t('إكولايزر 10 باند', '10-band equalizer')}"></canvas>
@@ -200,6 +200,8 @@ ${controls()}<div class="mini"><button data-do="style"></button><button data-do=
 
 <section id="more" class="wrap">${head(t('ولسه فيه كتير', 'There is a lot more'), t('من غير حساب ومن غير إعلانات.', 'No account, no ads.'))}
 <div class="bento">
+${feat(1, t('ركّب شكلك بإيدك', 'Mix your own look'), t('45 لوجو و20 شريط تقدم و28 عيلة أيقونات، و23 شكل لأعلى المشغّل و7 تصميمات للإشعار. واختصارات أيقونة التطبيق بتلبس نفس اللوجو.', '45 logos, 20 progress bars, 28 icon families, 23 choices for the top of the player and 7 notification designs. The app icon’s shortcuts wear your logo too.'))}
+${feat(1, t('اسحب ورتّب', 'Drag things where you want them'), t('الدور والقوايم وأقسام الرئيسية وأزرار المشغّل: امسك وحرّك.', 'The queue, playlists, Home sections and player buttons: hold and move.'))}
 ${feat(1, t('دوّر مرة واحدة', 'One search for everything'), t('أغنية أو شيخ أو سورة أو لينك: تلاوات وYouTube وSoundCloud وAudius وأرشيف الإنترنت وراديو، وتنزّل بالجودة اللي تختارها.', 'A song, a reciter, a surah or a link: Quran, YouTube, SoundCloud, Audius, Internet Archive and radio, with downloads in the quality you pick.'), `<div class="fake" dir="auto"><span id="typing"></span></div>`)}
 ${feat(1, t('باك اب على Google Drive', 'Backup to your Google Drive'), t('زي واتساب: اختار الإيميل ووافق. بيرفع الجديد بس، واللي بتمسحه من موبايلك بيتمسح من الباك اب. أو على فولدر وكارت ميموري.', 'Like WhatsApp: pick your account and allow. Only new files go up, deletions are mirrored. A folder or memory card works too.'), `<div class="sync"><b></b></div>`)}
 ${feat(0, t('من غير نت', 'Offline mode'), t('اللي نزّلته شغال في أي مكان، واللي سمعته قبل كده بيتحفظ مؤقتًا.', 'Downloads play anywhere and recent streams are cached.'))}
