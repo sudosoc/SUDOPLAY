@@ -1,5 +1,7 @@
 package com.sudosoc.sudoplay.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
 import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,15 +80,20 @@ fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
     val section = vm.settings.libSection.value.coerceIn(0, LIB_VOICE).let { if (it == LIB_VOICE && vm.voice.isEmpty()) 0 else it }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillButton("Search all", I.Search) { vm.showSearch = true }
-            (listOf("Songs" to I.MusicNote, "Albums" to I.PhotoLibrary, "Artists" to I.Person, "Folders" to I.Folder, "Playlists" to I.QueueMusic) +
-                (if (vm.voice.isNotEmpty()) listOf("Voice" to I.Mic) else emptyList()))
-                .forEachIndexed { i, (name, icon) -> PillButton(name, icon, filled = section == i) { if (section != i) { vm.sel.clear(); vm.settings.libSection.set(i); vm.haptics.tick() } } }
+        val t = LocalSudo.current
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Library", color = t.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                val minutes = remember(vm.songs) { vm.songs.sumOf { it.durationMs } / 60_000 }
+                Text("${vm.songs.size} songs • ${if (minutes >= 120) "${minutes / 60} h" else "$minutes min"}", color = t.text.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton({ vm.showSearch = true }) { Icon(I.Search, Tr.t("Search all"), tint = t.text.copy(alpha = 0.8f)) }
         }
+        LibrarySections(
+            (listOf("Songs" to I.MusicNote, "Albums" to I.PhotoLibrary, "Artists" to I.Person, "Folders" to I.Folder, "Playlists" to I.QueueMusic) +
+                (if (vm.voice.isNotEmpty()) listOf("Voice" to I.Mic) else emptyList())),
+            section,
+        ) { i -> if (section != i) { vm.sel.clear(); vm.settings.libSection.set(i); vm.haptics.tick() } }
         holder.SaveableStateProvider(section) {
             when (section) {
                 0 -> SongsTab(vm, titled = false)
@@ -95,6 +102,29 @@ fun LibraryTab(vm: PlayerViewModel, onOpen: (Detail) -> Unit) {
                 3 -> FolderList(vm, onOpen)
                 LIB_VOICE -> VoiceList(vm)
                 else -> PlaylistsTab(vm, titled = false, onOpen = onOpen)
+            }
+        }
+    }
+}
+
+/** The library's parts side by side in one glass bar; the open one is lit. */
+@Composable
+private fun LibrarySections(items: List<Pair<String, ImageVector>>, selected: Int, onPick: (Int) -> Unit) {
+    val t = LocalSudo.current
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(22.dp)).padding(5.dp)) {
+        items.forEachIndexed { i, (name, icon) ->
+            val on = selected == i
+            val shape = RoundedCornerShape(18.dp)
+            val tint = if (on) t.onAccent else t.text.copy(alpha = 0.7f)
+            Column(
+                Modifier.weight(1f).clip(shape)
+                    .then(if (on) Modifier.background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(t.primary, Color.White, 0.12f), t.primary))) else Modifier)
+                    .clickable { onPick(i) }.padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(2.dp))
+                Text(name, color = tint, fontSize = 10.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -215,7 +245,7 @@ fun SearchField(value: String, hint: String = "Search songs, artists, albums", o
     val shape = RoundedCornerShape(50)
     TextField(
         value = value, onValueChange = onChange, singleLine = true,
-        placeholder = { Text(hint, color = t.text.copy(alpha = 0.5f)) },
+        placeholder = { Text(hint, color = t.text.copy(alpha = 0.5f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         leadingIcon = { Icon(I.Search, null, tint = t.text.copy(alpha = 0.7f)) },
         trailingIcon = { if (value.isNotEmpty()) IconButton({ onChange("") }) { Icon(I.Close, null, tint = t.text.copy(alpha = 0.7f)) } },
         shape = shape,

@@ -156,8 +156,8 @@ internal fun BackupPage(vm: PlayerViewModel, onBack: () -> Unit) {
     var pending by remember { mutableStateOf<String?>(null) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.backupJson().toByteArray()) }
-            vm.settings.lastBackup.set(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date()))
+            // "wt": writing over an older, longer file must not leave its tail behind
+            (ctx.contentResolver.openOutputStream(uri, "wt") ?: error("closed")).use { it.write(vm.backupJson().toByteArray()) }
             Toast.makeText(ctx, Tr.t("Backup saved"), Toast.LENGTH_SHORT).show()
         }.onFailure { Toast.makeText(ctx, Tr.t("Could not save the backup"), Toast.LENGTH_SHORT).show() }
     }
@@ -189,19 +189,10 @@ internal fun BackupPage(vm: PlayerViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SubHeader("Backup & restore", onBack)
-        AutoBackupSection(vm)
-        SectionLabel("One file")
-        HintLine("One file with your settings, EQ scenes, playlists and play counts. Restoring restarts the app.")
-        RowCard(onClick = { saver.launch("sudoplay-backup.json") }) {
-            Icon(I.Collections, null, tint = t.primary)
-            Spacer(Modifier.width(12.dp))
-            TitleSub("Back up", if (vm.settings.lastBackup.value.isBlank()) "Settings, scenes, play counts and playlists in one file" else (if (Tr.ar) "آخر نسخة: " else "Last backup: ") + vm.settings.lastBackup.value, Modifier.weight(1f))
-        }
-        RowCard(onClick = { opener.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }) {
-            Icon(I.RestartAlt, null, tint = t.primary)
-            Spacer(Modifier.width(12.dp))
-            TitleSub("Restore", "Pick a backup file; the app restarts", Modifier.weight(1f))
-        }
+        AutoBackupSection(
+            vm, onSaveFile = { saver.launch("sudoplay-backup.json") },
+            onOpenFile = { opener.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
+        )
         Spacer(Modifier.height(24.dp))
     }
 }

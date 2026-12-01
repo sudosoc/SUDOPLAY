@@ -51,10 +51,11 @@ import kotlin.math.roundToInt
 private fun Modifier.chipLook(active: Boolean): Modifier {
     val t = LocalSudo.current
     val shape = RoundedCornerShape(50)
+    // quiet pills: the player's own design carries the page, an active chip only glows a little
     return if (active) this
-        .background(Brush.horizontalGradient(listOf(t.primary.copy(alpha = 0.28f), t.secondary.copy(alpha = 0.28f))), shape)
-        .border(1.2.dp, Brush.horizontalGradient(listOf(t.primary, t.secondary)), shape)
-    else this.sudoPanel(shape)
+        .background(Brush.horizontalGradient(listOf(t.primary.copy(alpha = 0.18f), t.secondary.copy(alpha = 0.14f))), shape)
+        .border(1.dp, t.primary.copy(alpha = 0.28f), shape)
+    else this.background(t.text.copy(alpha = 0.07f), shape)
 }
 
 private class AboveAnchor : PopupPositionProvider {

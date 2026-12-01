@@ -1,5 +1,8 @@
 package com.sudosoc.sudoplay.ui
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import com.sudosoc.sudoplay.*
 import android.content.Intent
 import android.net.Uri
@@ -50,7 +53,7 @@ import androidx.compose.ui.graphics.luminance
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.CoverStore
 
-const val APP_VERSION = "0.23.0"
+const val APP_VERSION = "1.0.0"
 
 @Composable
 fun SettingsTab(vm: PlayerViewModel) {
@@ -60,7 +63,7 @@ fun SettingsTab(vm: PlayerViewModel) {
 
     BackHandler(enabled = page != "home") {
         page = when (page) {
-            "app_themes", "player_themes", "seek_styles", "icon_styles", "player_buttons", "nav_bar", "fonts", "logos" -> "appearance"
+            "app_themes", "player_themes", "now_header", "seek_styles", "icon_styles", "player_buttons", "nav_bar", "fonts", "logos" -> "appearance"
             "arrange" -> "player_buttons"
             "stats", "dupes" -> "extras"
             "gesture_editor" -> "props"
@@ -76,6 +79,7 @@ fun SettingsTab(vm: PlayerViewModel) {
         "appearance" -> AppearancePage(vm, onOpen = { page = it }, onBack = { page = "home" })
         "app_themes" -> AppThemesPage(vm) { page = "appearance" }
         "player_themes" -> PlayerThemesPage(vm) { page = "appearance" }
+        "now_header" -> NowHeaderPage(vm) { page = "appearance" }
         "seek_styles" -> SeekStylesPage(vm) { page = "appearance" }
         "icon_styles" -> IconStylesPage(vm) { page = "appearance" }
         "player_buttons" -> PlayerButtonsPage(vm, onOpen = { page = it }) { page = "appearance" }
@@ -84,6 +88,7 @@ fun SettingsTab(vm: PlayerViewModel) {
         "nav_bar" -> NavBarPage(vm) { page = "appearance" }
         "fonts" -> FontsPage(vm) { page = "appearance" }
         "logos" -> LogosPage(vm) { page = "appearance" }
+        "notification" -> NotificationPage(vm) { page = "appearance" }
         "about" -> AboutPage(vm) { page = "home" }
         "stats" -> StatsPage(vm) { page = "extras" }
         "dupes" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { SubHeader("Duplicate finder", { page = "extras" }); DuplicatesBody(vm) }
@@ -208,8 +213,12 @@ internal fun HomePage(vm: PlayerViewModel, onOpen: (String) -> Unit) {
             hits.forEach { (title, _, page) -> NavRow(I.Search, title, null) { q = ""; when (page) { "report" -> reportProblem(ctx); "tools" -> vm.showTools = true; else -> onOpen(page) } } }
             Spacer(Modifier.height(24.dp)); return@Column
         }
-        NavRow(I.ContentCut, "Audio tools", "Edit files, ringtones, join songs, sound from video") { vm.showTools = true }
-        SectionLabel("Look & feel")
+        LookCard(vm, onOpen)
+        BigSection(I.Palette, "Appearance", "المظهر", "Themes, player design, logo, fonts and more") { onOpen("appearance") }
+        BigSection(I.Equalizer, "Sound & playback", "الصوت", "Sound studio, crossfade, ReplayGain, skip silence, lecture mode") { onOpen("sound") }
+        BigSection(I.LibraryMusic, "Library & files", "المكتبة", "Hidden folders, short tracks, lyrics, covers, duplicates, listening stats") { onOpen("extras") }
+        BigSection(I.Search, "Online & downloads", "الأونلاين", "Downloads, Discovery, search suggestions, network log, what leaves your phone") { onOpen("online") }
+        BigSection(I.Collections, "Backup & restore", "النسخ الاحتياطي", "Google Drive or a folder, automatically • or one file") { onOpen("backup") }
         RowCard {
             Column(Modifier.weight(1f)) {
                 Text("Language", color = t.text, fontWeight = FontWeight.SemiBold)
@@ -227,27 +236,57 @@ internal fun HomePage(vm: PlayerViewModel, onOpen: (String) -> Unit) {
                 }
             }
         }
-        RowCard {
-            OutlinedTextField(
-                st.userName.value, { st.userName.set(it.take(24)) }, singleLine = true, label = { Text("Your name") },
-                modifier = Modifier.fillMaxWidth(),
-            )
+        var more by rememberSaveable { mutableStateOf(false) }
+        MoreRow("More settings", "Your name, gestures, car mode, storage, audio tools", more) { more = !more }
+        if (more) {
+            RowCard {
+                OutlinedTextField(
+                    st.userName.value, { st.userName.set(it.take(24)) }, singleLine = true, label = { Text("Your name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            BigSection(I.Tune, "Gestures & feedback", "اللمس", "What every tap and swipe does, seek sensitivity, vibration") { onOpen("props") }
+            BigSection(I.Explore, "Car & launch", "السيارة", "Car mode, autoplay on open, keep screen on") { onOpen("car") }
+            BigSection(I.DeleteSweep, "Storage", "المساحة", "Clear the cache, or choose which downloads to delete") { onOpen("storage") }
+            NavRow(I.ContentCut, "Audio tools", "Edit files, ringtones, join songs, sound from video") { vm.showTools = true }
         }
-        BigSection(I.Palette, "Appearance", "المظهر", "${Themes.byId(st.theme.value).name} • ${PlayerThemes.byId(st.playerTheme.value).name} • live backgrounds, icons, seek bar, tabs, widget") { onOpen("appearance") }
-        SectionLabel("Listening")
-        BigSection(I.Equalizer, "Sound & playback", "الصوت", "Sound studio, crossfade, ReplayGain, skip silence, lecture mode") { onOpen("sound") }
-        BigSection(I.Tune, "Gestures & feedback", "اللمس", "What every tap and swipe does, seek sensitivity, vibration") { onOpen("props") }
-        BigSection(I.Explore, "Car & launch", "السيارة", "Car mode, autoplay on open, keep screen on") { onOpen("car") }
-        SectionLabel("Your stuff")
-        BigSection(I.LibraryMusic, "Library & files", "المكتبة", "Hidden folders, short tracks, lyrics, covers, duplicates, listening stats") { onOpen("extras") }
-        BigSection(I.Search, "Online & downloads", "الأونلاين", "Downloads, Discovery, search suggestions, network log, what leaves your phone") { onOpen("online") }
-        BigSection(I.DeleteSweep, "Storage", "المساحة", "Clear the cache, or choose which downloads to delete") { onOpen("storage") }
-        BigSection(I.Collections, "Backup & restore", "النسخ الاحتياطي", "Google Drive or a folder, automatically • or one file") { onOpen("backup") }
         SectionLabel("About")
         NavRow(I.Extension, "Report a problem", "Send me the crash log and your phone model") { reportProblem(ctx) }
         BigSection(I.PlayCircle, "About SUDOPLAY", "عن التطبيق", "What it does, how it treats your data, and who made it") { onOpen("about") }
         Text("SUDOPLAY $APP_VERSION • by SUDOSOC", color = t.text.copy(alpha = 0.4f), style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(20.dp))
+    }
+}
+
+/** What the app looks like now, with the two choices people change most one tap away. */
+@Composable
+private fun LookCard(vm: PlayerViewModel, onOpen: (String) -> Unit) {
+    val t = LocalSudo.current
+    val theme = Themes.byId(vm.settings.theme.value)
+    val art = rememberThemeArt(theme.art, small = true)
+    RowCard(onClick = { onOpen("app_themes") }) {
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(t.primary, t.secondary)))) {
+            if (art != null) Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(theme.name, color = t.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Theme", I.Palette, filled = true) { onOpen("app_themes") }
+                PillButton("Player", I.PlayCircle) { onOpen("player_themes") }
+            }
+        }
+    }
+}
+
+/** A row that unfolds the settings people touch rarely. */
+@Composable
+internal fun MoreRow(title: String, sub: String, open: Boolean, onClick: () -> Unit) {
+    val t = LocalSudo.current
+    RowCard(onClick = onClick) {
+        TitleSub(title, sub, Modifier.weight(1f))
+        Icon(if (open) I.KeyboardArrowUp else I.KeyboardArrowDown, null, tint = t.primary)
     }
 }
 
@@ -263,7 +302,8 @@ internal fun BigSection(icon: ImageVector, title: String, arabic: String, desc: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = t.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(8.dp))
-                Text(arabic, color = t.primary, style = MaterialTheme.typography.bodyMedium)
+                // the Arabic name under the English one; in Arabic the title already is it
+                if (!Tr.ar) Text(arabic, color = t.primary, style = MaterialTheme.typography.bodyMedium)
             }
             Text(desc, color = t.text.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
         }
@@ -276,9 +316,11 @@ internal fun BigSection(icon: ImageVector, title: String, arabic: String, desc: 
 internal val SETTINGS_INDEX = listOf(
     Triple("Audio tools", "editor cut ringtone join merge video karaoke محرر قص نغمة دمج فيديو", "tools"),
     Triple("App themes", "theme colors dark light amoled ثيم ألوان", "app_themes"),
-    Triple("Player themes", "player look now playing شكل المشغل", "player_themes"),
+    Triple("Player designs", "player themes look now playing تصاميم ثيمات شكل المشغل", "player_themes"),
     Triple("App logo & icon", "logo launcher icon شعار أيقونة", "logos"),
     Triple("Fonts & colors", "font text size accent color خط حجم لون", "fonts"),
+    Triple("Notification & lock screen", "notification lock screen controls picture buttons إشعارات الإشعار شاشة القفل", "notification"),
+    Triple("Top of the player", "now playing header title top شغال الآن بيشتغل دلوقتي أعلى المشغل", "now_header"),
     Triple("Seek bar style", "seek progress bar شريط التقدم", "seek_styles"),
     Triple("Icon style", "icons أيقونات", "icon_styles"),
     Triple("Player buttons", "buttons arrange أزرار", "player_buttons"),

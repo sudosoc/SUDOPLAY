@@ -46,7 +46,7 @@ fun CarScreen(vm: PlayerViewModel, onExit: () -> Unit) {
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = vm.settings.keepScreenOn.value } }
     BackHandler(onBack = onExit)
 
-    SudoBackground(vm.current) {
+    SudoBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 listOf("Now playing", "Library", "Queue").forEachIndexed { i, n -> CarTab(n, page == i) { page = i; vm.haptics.tick() } }

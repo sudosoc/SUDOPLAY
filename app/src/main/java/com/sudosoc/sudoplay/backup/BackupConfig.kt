@@ -17,6 +17,11 @@ class BackupConfig(ctx: Context) {
     /** which songs go in: 0 none, 1 the ones SUDOPLAY downloaded, 2 all */
     val songs = IntSetting(prefs, "songs", 2)
     val voice = BoolSetting(prefs, "voice", true)
+    val settingsPart = BoolSetting(prefs, "inc_settings", true)
+    val libraryPart = BoolSetting(prefs, "inc_library", true)
+    val pictures = BoolSetting(prefs, "inc_pictures", true)
+    val lyrics = BoolSetting(prefs, "inc_lyrics", true)
+    val nothingChosen get() = songs.value == 0 && !voice.value && !settingsPart.value && !libraryPart.value && !pictures.value && !lyrics.value
     /** days between automatic backups; 0 = only when asked */
     val every = IntSetting(prefs, "every", 7)
     val wifiOnly = BoolSetting(prefs, "wifi_only", true)

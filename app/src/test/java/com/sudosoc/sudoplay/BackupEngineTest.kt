@@ -142,7 +142,7 @@ class BackupEngineTest {
     @Test fun aDamagedListIsNeverSilentlyReplaced() {
         val store = dir.newFolder("store"); val t = FileTarget(store)
         put("Music/a.mp3", "a"); run(t)
-        File(store, "manifest.json").writeText("{broken")
+        File(store, "manifest.json").writeText("{broken"); File(store, "manifest-spare.json").writeText("{broken")
         phone.clear()
         assertTrue((run(t) as Outcome.Ask).question.damaged)
         assertEquals(1, blobs(store))
@@ -195,13 +195,13 @@ class BackupEngineTest {
         drive(fake) { make ->
             put("Music/a.mp3", "0123456789abcdef-long song"); put("Music/empty.mp3", "")
             assertEquals(2, done(run(make())).uploaded)
-            assertEquals(3, fake.files.size)
+            assertEquals("two songs and the two lists", 4, fake.files.size)
             fake.uploads.clear()
             put("Music/b.mp3", "new one"); phone.remove("Music/empty.mp3")
             val r = done(run(make()))
             assertEquals(1, r.uploaded); assertEquals(1, r.removed)
             assertEquals("the list is updated in place", 1, fake.files.values.count { it.name == "manifest.json" })
-            assertEquals(2, fake.uploads.size); assertEquals(3, fake.files.size)
+            assertEquals("a song and the two lists", 3, fake.uploads.size); assertEquals(4, fake.files.size)
             val t = make()
             val m = BackupEngine.look(t)!!
             val out = java.io.ByteArrayOutputStream()
@@ -234,7 +234,7 @@ class BackupEngineTest {
             fake.full = true
             put("Music/b.mp3", "b")
             try { run(make()); fail() } catch (e: DriveException) { assertEquals("Your Google Drive is full", e.message) }
-            assertEquals(2, fake.files.size)
+            assertEquals(3, fake.files.size)
         }
     }
 

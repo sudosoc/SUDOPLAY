@@ -1,6 +1,7 @@
 package com.sudosoc.sudoplay.ui
 
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,6 +23,8 @@ class DragReorder(val list: LazyListState) {
     var header = 0
     var move: (Int, Int) -> Unit = { _, _ -> }
     var drop: () -> Unit = {}
+    /** A small tick each time the row takes a new place. */
+    var moved: () -> Unit = {}
     var key by mutableStateOf<Any?>(null); private set
     var dy by mutableFloatStateOf(0f); private set
     private var expected: Int? = null
@@ -42,6 +45,7 @@ class DragReorder(val list: LazyListState) {
             list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         val newOffset = if (other.index > me.index) other.offset + other.size - me.size else other.offset
         expected = other.index
+        moved()
         dy += me.offset - newOffset
         move(me.index - header, other.index - header)
     }
@@ -65,6 +69,8 @@ class DragReorder(val list: LazyListState) {
 fun rememberDragReorder(list: LazyListState, header: Int, move: (Int, Int) -> Unit, drop: () -> Unit): DragReorder {
     val r = remember(list) { DragReorder(list) }
     r.header = header; r.move = move; r.drop = drop
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    r.moved = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val density = LocalDensity.current
     LaunchedEffect(r.key) {
         if (r.key == null) return@LaunchedEffect
@@ -87,13 +93,26 @@ fun Modifier.dragged(r: DragReorder, key: Any): Modifier =
 fun DragHandle(r: DragReorder, key: Any) {
     val t = LocalSudo.current
     Box(
-        Modifier.size(44.dp).pointerInput(r, key) {
+        Modifier.size(48.dp).pointerInput(r, key) {
             detectDragGestures(
                 onDragStart = { r.start(key) }, onDragEnd = { r.end() }, onDragCancel = { r.end() },
             ) { change, amount -> change.consume(); r.drag(amount.y) }
         },
         contentAlignment = Alignment.Center,
     ) { Icon(I.DragHandle, Tr.t("Drag to reorder"), tint = t.text.copy(alpha = 0.55f)) }
+}
+
+/** Hold anywhere on a row, then move it: for rows that have no other use for a long press. */
+@Composable
+fun Modifier.holdToDrag(r: DragReorder, key: Any, enabled: Boolean = true): Modifier {
+    if (!enabled) return this
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return pointerInput(r, key) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { r.start(key); haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) },
+            onDragEnd = { r.end() }, onDragCancel = { r.end() },
+        ) { change, amount -> change.consume(); r.drag(amount.y) }
+    }
 }
 
 /** Puts the new order of the shown rows back into the full list, leaving hidden entries (missing files) where they were. */

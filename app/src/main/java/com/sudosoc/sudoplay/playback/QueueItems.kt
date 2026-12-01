@@ -42,6 +42,7 @@ object QueueStore {
 
     fun save(prefs: SharedPreferences, p: Player) {
         if (p.mediaItemCount == 0) return          // an empty player (just created) must not erase what was saved
+        if (com.sudosoc.sudoplay.data.Backup.replaced) return
         val items = (0 until p.mediaItemCount).mapNotNull { i ->
             val m = p.getMediaItemAt(i)
             val id = m.mediaId.toLongOrNull() ?: return@mapNotNull null

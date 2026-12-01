@@ -17,6 +17,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sudosoc.sudoplay.PlayerViewModel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.sudosoc.sudoplay.data.Smart
 import com.sudosoc.sudoplay.data.Song
 import com.sudosoc.sudoplay.data.FAV_ID
@@ -64,7 +66,16 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
 
     fun save(newOrder: List<String>, newHidden: Set<String>) { st.homeOrder.set(newOrder.joinToString(",")); st.homeHidden.set(newHidden.joinToString(",")) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    var arranging by remember(order) { mutableStateOf(order) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // while editing, only the title row sits above the movable sections
+    val reorder = rememberDragReorder(
+        listState, 1,
+        move = { from, to -> if (from in arranging.indices && to in arranging.indices) arranging = arranging.toMutableList().also { it.add(to, it.removeAt(from)) } },
+        drop = { save(arranging, hidden) },
+    )
+
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
         item("head") {
             Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -75,30 +86,44 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
                 IconButton({ editing = !editing }) { Icon(if (editing) I.Check else I.Edit, if (editing) "done" else "edit home", tint = if (editing) t.primary else t.text.copy(alpha = 0.75f)) }
             }
         }
-        item("quick") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                vm.smart(Smart.Recent).firstOrNull()?.let { last -> item { PillButton("Resume", I.PlayArrow, filled = true) { vm.play(listOf(last), 0) } } }
-                item { PillButton("Shuffle all", I.Shuffle, filled = vm.smart(Smart.Recent).isEmpty()) { vm.shufflePlay(vm.songs) } }
-                item { PillButton("Discover", I.Explore) { onTab(5) } }
-                item { PillButton("Audio tools", I.ContentCut) { vm.showTools = true } }
-                item { PillButton("Playlists", I.LibraryMusic) { onTab(3) } }
-                item { PillButton("Downloads", I.Download) { onTab(6) } }
+        if (!editing) {
+            val last = vm.current ?: data["continue"]?.firstOrNull() ?: data["mix"]?.firstOrNull()
+            if (last != null) item("hero") {
+                HomeHero(vm, last) { if (vm.current?.id == last.id) vm.requestPlayer() else vm.play(listOf(last), 0) }
+            }
+            item("quick") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    item { ActionTile("Shuffle all", I.Shuffle, filled = true) { vm.shufflePlay(vm.songs) } }
+                    item { ActionTile("Discover", I.Explore) { onTab(5) } }
+                    item { ActionTile("Playlists", I.LibraryMusic) { onTab(3) } }
+                    item { ActionTile("Downloads", I.Download) { onTab(6) } }
+                    item { ActionTile("Audio tools", I.ContentCut) { vm.showTools = true } }
+                }
+            }
+            item("share_tip") { HintCard(vm.settings, Hints.SHARE, "In YouTube or another app, choose Share → SUDOPLAY to play or download the link.") }
+            item("pins") { PinnedRow(vm) }
+            if (vm.songs.isEmpty() && !vm.loading) item("none") { EmptyState("Your library is empty. Add music to your phone, or open Discover to find songs online.") }
+        }
+        if (editing) items(arranging, key = { "e_$it" }) { id ->
+            val off = id in hidden
+            val i = arranging.indexOf(id)
+            Row(
+                Modifier.dragged(reorder, "e_$id").holdToDrag(reorder, "e_$id").padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(16.dp))
+                    .then(if (reorder.key == "e_$id") Modifier.background(t.bgTop) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DragHandle(reorder, "e_$id")
+                Text(HOME_SECTIONS[id].orEmpty(), color = if (off) t.text.copy(alpha = 0.4f) else t.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconButton({ save(arranging, if (off) hidden - id else hidden + id) }) { Icon(if (off) I.VisibilityOff else I.Visibility, null, tint = if (off) t.text.copy(alpha = 0.4f) else t.primary) }
+                IconButton({ if (i > 0) save(arranging.toMutableList().also { it.add(i - 1, it.removeAt(i)) }, hidden) }, enabled = i > 0) { Icon(I.KeyboardArrowUp, "up", tint = t.text.copy(alpha = if (i > 0) 0.8f else 0.25f)) }
+                IconButton({ if (i < arranging.lastIndex) save(arranging.toMutableList().also { it.add(i + 1, it.removeAt(i)) }, hidden) }, enabled = i < arranging.lastIndex) { Icon(I.KeyboardArrowDown, "down", tint = t.text.copy(alpha = if (i < arranging.lastIndex) 0.8f else 0.25f)) }
             }
         }
-        item("share_tip") { HintCard(vm.settings, Hints.SHARE, "In YouTube or another app, choose Share → SUDOPLAY to play or download the link.") }
-        item("pins") { PinnedRow(vm) }
-        if (vm.songs.isEmpty() && !vm.loading) item("none") { EmptyState("Your library is empty. Add music to your phone, or open Discover to find songs online.") }
         order.forEachIndexed { i, id ->
             val list = data[id].orEmpty()
             val off = id in hidden
-            if (editing) item("e_$id") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ save(order, if (off) hidden - id else hidden + id) }) { Icon(if (off) I.VisibilityOff else I.Visibility, null, tint = if (off) t.text.copy(alpha = 0.4f) else t.primary) }
-                    Text(HOME_SECTIONS[id].orEmpty(), color = if (off) t.text.copy(alpha = 0.4f) else t.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    IconButton({ if (i > 0) save(order.toMutableList().also { it.add(i - 1, it.removeAt(i)) }, hidden) }, enabled = i > 0) { Icon(I.KeyboardArrowUp, "up", tint = t.text.copy(alpha = if (i > 0) 0.8f else 0.25f)) }
-                    IconButton({ if (i < order.lastIndex) save(order.toMutableList().also { it.add(i + 1, it.removeAt(i)) }, hidden) }, enabled = i < order.lastIndex) { Icon(I.KeyboardArrowDown, "down", tint = t.text.copy(alpha = if (i < order.lastIndex) 0.8f else 0.25f)) }
-                }
-            } else if (!off && id == "stats" && vm.songs.isNotEmpty()) {
+            if (editing) Unit
+            else if (!off && id == "stats" && vm.songs.isNotEmpty()) {
                 item("h_stats") {
                     val hours = vm.songs.sumOf { it.durationMs } / 3_600_000
                     val plays = vm.plays.values.sum()
@@ -116,14 +141,19 @@ fun HomeTab(vm: PlayerViewModel, onTab: (Int) -> Unit) {
                 item("h_$id") {
                     Text(HOME_SECTIONS[id].orEmpty(), color = t.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 6.dp))
                 }
-                item("r_$id") {
+                if (id == "most") item("r_$id") { TopChart(vm, list) }
+                else if (id == "mix") item("r_$id") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        itemsIndexed(list, key = { _, s -> id + s.id }) { idx, s -> BigSongCard(s, vm) { vm.play(list, idx) } }
+                    }
+                } else item("r_$id") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(list, key = { _, s -> id + s.id }) { idx, s -> HomeCard(s, vm, vm.current?.id == s.id) { vm.play(list, idx) } }
                     }
                 }
             }
         }
-        if (editing) item("hint") { Text("Use the arrows to reorder and the eye to hide a section.", color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(18.dp)) }
+        if (editing) item("hint") { Text("Drag a section (or use the arrows) to move it, and the eye to hide it.", color = t.text.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(18.dp)) }
     }
 }
 

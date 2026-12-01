@@ -1,5 +1,9 @@
 package com.sudosoc.sudoplay.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import com.sudosoc.sudoplay.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,20 +25,22 @@ import androidx.compose.ui.unit.sp
 import com.sudosoc.sudoplay.PlayerViewModel
 import com.sudosoc.sudoplay.data.NetState
 
-/** First launch: pick a language, see what the app does, start. Three short pages, can be skipped. */
+/** First launch: pick a language and a look, see what the app does, start. Four short pages, can be skipped. */
 @Composable
 fun Onboarding(vm: PlayerViewModel, onDone: () -> Unit) {
     val t = LocalSudo.current
     val st = vm.settings
     var page by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(t.bgTop)) {
+    SudoBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onDone) { Text("Skip", color = t.text.copy(alpha = 0.7f)) }
             }
             Spacer(Modifier.weight(1f))
-            LogoImage(st.appLogo.value, 96.dp)
-            Spacer(Modifier.height(18.dp))
+            if (page != 1) {
+                LogoImage(st.appLogo.value, 96.dp)
+                Spacer(Modifier.height(18.dp))
+            }
             when (page) {
                 0 -> {
                     Text("SUDOPLAY", color = t.text, fontWeight = FontWeight.Black, fontSize = 30.sp, letterSpacing = androidx.compose.ui.unit.TextUnit(3f, androidx.compose.ui.unit.TextUnitType.Sp))
@@ -49,6 +55,17 @@ fun Onboarding(vm: PlayerViewModel, onDone: () -> Unit) {
                     }
                 }
                 1 -> {
+                    Tx(if (Tr.ar) "اختار شكلك" else "Pick your look", 22)
+                    Spacer(Modifier.height(6.dp))
+                    Tx(if (Tr.ar) "تقدر تغيره في أي وقت، وفيه غيرهم كتير في الإعدادات" else "Change it any time; there are many more in Settings", 13, 0.65f)
+                    Spacer(Modifier.height(18.dp))
+                    listOf("amoled", "midnight", "burgundy", "emerald", "gold", "ivory").chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { id -> LookChoice(Themes.byId(id), st.theme.value == id, Modifier.weight(1f)) { st.theme.set(id) } }
+                        }
+                    }
+                }
+                2 -> {
                     Tx(if (Tr.ar) "كل مزاجك في مكان واحد" else "Everything you listen to, in one place", 22)
                     Spacer(Modifier.height(16.dp))
                     listOf(
@@ -70,10 +87,24 @@ fun Onboarding(vm: PlayerViewModel, onDone: () -> Unit) {
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-                repeat(3) { i -> Box(Modifier.size(if (i == page) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(50)).background(if (i == page) t.primary else t.text.copy(alpha = 0.25f))) }
+                repeat(4) { i -> Box(Modifier.size(if (i == page) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(50)).background(if (i == page) t.primary else t.text.copy(alpha = 0.25f))) }
             }
-            PillButton(if (page < 2) (if (Tr.ar) "التالي" else "Next") else (if (Tr.ar) "يلا نبدأ" else "Get started"), I.Check, filled = true) { if (page < 2) page++ else onDone() }
+            PillButton(if (page < 3) (if (Tr.ar) "التالي" else "Next") else (if (Tr.ar) "يلا نبدأ" else "Get started"), I.Check, filled = true) { if (page < 3) page++ else onDone() }
         }
+    }
+}
+
+@Composable
+private fun LookChoice(theme: AppTheme, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val t = LocalSudo.current
+    val shape = RoundedCornerShape(20.dp)
+    val art = rememberThemeArt(theme.art, small = true)
+    Column(modifier.clip(shape).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(shape).background(theme.surface).border(if (on) 3.dp else 1.dp, if (on) t.primary else t.text.copy(alpha = 0.15f), shape)) {
+            if (art != null) Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (on) Icon(I.CheckCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.45f)))
+        }
+        Text(theme.name, color = if (on) t.primary else t.text.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
@@ -96,8 +127,8 @@ private fun M3Chip(label: String, on: Boolean, onClick: () -> Unit) {
 /** Shown once after an update. */
 @Composable
 fun WhatsNew(version: String, onClose: () -> Unit) {
-    val en = listOf("Automatic backup to Google Drive or a folder: only what changed is sent, and what you delete is removed from it", "Pin playlists, artists, albums and folders to Home", "Sort inside a playlist, and give it a picture (or a collage of its songs)", "Voice notes and recordings have their own section, out of your music", "SUDOPLAY's logo is the app icon, and sharing, “open with” and notifications follow the logo you choose", "Fixed joining songs and the waveform in the audio editor")
-    val ar = listOf("نسخ احتياطي تلقائي على Google Drive أو فولدر: بيرفع الجديد والمتغير بس، واللي تمسحه بيتمسح منه", "ثبّت القوايم والفنانين والألبومات والفولدرات في الرئيسية", "رتّب جوه القايمة، وحط لها صورة (أو كولاج من أغانيها)", "الرسايل الصوتية والتسجيلات بقى ليها قسم لوحدها بعيد عن الأغاني", "لوجو SUDOPLAY بقى أيقونة التطبيق، والمشاركة و«فتح بواسطة» والإشعارات بيتبعوا اللوجو اللي تختاره", "اتصلح دمج الأغاني وشكل الموجة في محرر الصوت")
+    val en = listOf("The first release of SUDOPLAY", "A new Home, Library and equalizer, and simpler settings", "40 themes with their own artwork, player designs, logos, progress bars and icons: pick your own mix", "Choose what sits at the top of the player: tap it there, or find it in Appearance", "Hold the app’s icon for shortcuts drawn on your logo", "Drag to arrange the queue, playlists, Home and the player’s buttons")
+    val ar = listOf("أول إصدار من SUDOPLAY", "رئيسية ومكتبة وإيكوالايزر بتصميم جديد، وإعدادات أبسط", "40 ثيم بصورهم الخاصة وتصاميم مشغل ولوجوهات وشرايط تقديم وأيقونات: اختار تركيبتك", "اختار اللي يظهر أعلى المشغل: دوس عليه هناك، أو من المظهر", "دوس مطول على أيقونة التطبيق هتلاقي اختصارات على اللوجو بتاعك", "اسحب ورتّب الدور والقوايم والرئيسية وأزرار المشغل")
     AlertDialog(
         onDismissRequest = onClose, title = { Text(if (Tr.ar) "الجديد في $version" else "What's new in $version") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { (if (Tr.ar) ar else en).forEach { Text("• $it") } } },

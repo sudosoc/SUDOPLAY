@@ -35,10 +35,9 @@ class AppSettings(prefs: SharedPreferences) {
     }
 
     // Appearance
-    val theme = StringSetting(prefs, "theme", "aurora")
+    val theme = StringSetting(prefs, "theme", "amoled")
     val playerTheme = StringSetting(prefs, "player_theme", "classic")
     /** 0 frozen, 1 animated, 2 animated + reacts to the music */
-    val liveMode = IntSetting(prefs, "live_mode", 2)
 
     // Properties (gestures)
     val doubleTap = BoolSetting(prefs, "g_double_tap", true)
@@ -53,6 +52,8 @@ class AppSettings(prefs: SharedPreferences) {
 
     // Player customisation
     val seekStyle = StringSetting(prefs, "seek_style", "classic")
+    /** The top of the player (ids from NowHeaders). */
+    val nowHeader = StringSetting(prefs, "now_header", "bars")
     val iconStyle = StringSetting(prefs, "icon_style", "Rounded")
     val lastSpeedPct = IntSetting(prefs, "last_speed", 125)
     val lastSleepMin = IntSetting(prefs, "last_sleep", 30)
@@ -119,7 +120,6 @@ class AppSettings(prefs: SharedPreferences) {
     val lastSeenVersion = StringSetting(prefs, "last_seen_version", "")
     val userName = StringSetting(prefs, "user_name", "")
     val lastTab = IntSetting(prefs, "last_tab", -1)
-    val lastBackup = StringSetting(prefs, "last_backup", "")
     val songSort = IntSetting(prefs, "sort_songs", 0)
     val navLibrary = BoolSetting(prefs, "n_library", true)
     val libSection = IntSetting(prefs, "lib_section", 0)

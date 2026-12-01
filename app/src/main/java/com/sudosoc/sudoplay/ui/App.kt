@@ -85,7 +85,7 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
     ) {
     val coverArt by rememberArt(vm.current, 64)
     SudoPlayTheme(
-        vm.themeId, cover = if (vm.settings.coverColors.value) coverArt else null, liveMode = vm.settings.liveMode.value,
+        vm.themeId, cover = if (vm.settings.coverColors.value) coverArt else null,
         fontKey = vm.settings.fontFamily.value, fontScalePct = vm.settings.fontScale.value,
         textHex = vm.settings.textColor.value, accentHex = vm.settings.accentColor.value,
     ) {
@@ -128,7 +128,7 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             sheet.heightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-            SudoBackground(vm.current) {
+            SudoBackground {
                 val tabs = tabsList(vm)
                 val cur = if (tabs.any { it.index == tab }) tab else tabs.first().index
                 val pos = vm.settings.navPos.value
@@ -208,6 +208,8 @@ fun SudoApp(vm: PlayerViewModel, granted: Boolean, onRequest: () -> Unit) {
                 vm.dlRequest?.let { (items, name) -> DownloadDialog(vm, items, name) { vm.dlRequest = null } }
                 vm.infoSong?.let { SongInfoDialog(vm, it) { vm.infoSong = null } }
                 SongDialogs(vm)
+                // not on top of the welcome pages or "what's new"
+                if (vm.settings.onboarded.value && vm.settings.lastSeenVersion.value == APP_VERSION) UpdateDialog(vm)
                 vm.clipSong?.let { ClipScreen(vm, it) { vm.clipSong = null } }
                 if (vm.showSearch) SearchScreen(vm)
                 if (vm.showTools) ToolsScreen(vm)

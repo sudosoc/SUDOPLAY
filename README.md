@@ -2,7 +2,7 @@
 
 <a href="https://sudoplay.sudosoc.com"><img src="docs/hero.webp" alt="SUDOPLAY: the home screen, the player and the equalizer changing themes" width="900"></a>
 
-### Your phone's music and the web's, in a player that looks alive
+### Your phone's music and the web's, in a player worth looking at
 
 [![Download](https://img.shields.io/badge/⬇_Download-latest_APK-7cf3e0?style=for-the-badge&logo=android&logoColor=white)](https://sudoplay.sudosoc.com/download)
 [![Website](https://img.shields.io/badge/▶_Try_it_in_your_browser-sudoplay.sudosoc.com-b07cff?style=for-the-badge)](https://sudoplay.sudosoc.com)
@@ -22,7 +22,7 @@
 <table>
 <tr>
 <td width="33%" valign="top"><h3>🎛️ Sound you shape</h3>A 10-band parametric equalizer with a live spectrum, reverb, surround, compressor and a profile per headphones.</td>
-<td width="33%" valign="top"><h3>🎨 Looks you choose</h3>More than 80 app themes and 50 player designs, many of them moving with the music.</td>
+<td width="33%" valign="top"><h3>🎨 Looks you choose</h3>40 themes with their own artwork and 15 player designs: glass, porcelain, vinyl, neon and more.</td>
 <td width="33%" valign="top"><h3>🌍 Music beyond the phone</h3>Search several online sources at once, download, and bring your playlists. No account, no API key.</td>
 </tr>
 <tr>
@@ -36,11 +36,13 @@
 
 | Home | Player | Library | Sound studio |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/home.webp" width="200" alt="Home screen"> | <img src="docs/screenshots/player.webp" width="200" alt="Now playing screen"> | <img src="docs/screenshots/library.webp" width="200" alt="Song library"> | <img src="docs/screenshots/eq.webp" width="200" alt="Sound studio"> |
+| <img src="docs/screenshots/home.webp" width="200" alt="Home screen"> | <img src="docs/screenshots/player.webp" width="200" alt="The player"> | <img src="docs/screenshots/library.webp" width="200" alt="Song library"> | <img src="docs/screenshots/eq.webp" width="200" alt="Sound studio"> |
 
 ### One player, many moods
 
 <p align="center"><img src="docs/themes.webp" alt="The player in six different themes" width="920"></p>
+
+<p align="center"><img src="docs/gallery.webp" alt="The forty themes and their artwork" width="920"></p>
 
 ## ✨ Features
 
@@ -69,10 +71,11 @@
 <details>
 <summary><b>🎨 Look and feel</b></summary>
 
-- Live, glass, gradient, artwork-blur and solid themes, or colors taken from the cover
-- Player designs, seek-bar styles, icon families and 20 app logos
+- 40 themes in two collections, each with its own artwork, 6 plain ones, or colors taken from the cover or wallpaper
+- 15 player designs, 20 progress bars, 28 icon families and 45 app logos
+- 23 choices for the top of the player, 7 notification pictures, and app shortcuts that wear your logo
 - Built-in Arabic and Latin fonts, custom colors and widgets
-- Assignable gestures, reorderable player buttons, movable navigation bar
+- Assignable gestures, drag-to-arrange buttons, queue and Home, movable navigation bar
 
 </details>
 
@@ -118,7 +121,6 @@
 
 Later versions install over it and keep your data. SUDOPLAY tells you when a new release is out; Android always asks before installing it.
 
-- **Coming from 0.18.0 or older?** The signing key changed: export a backup, uninstall, install the new APK, then restore.
 - **Android Auto:** enable *Unknown sources* in Android Auto's developer settings.
 
 <details>

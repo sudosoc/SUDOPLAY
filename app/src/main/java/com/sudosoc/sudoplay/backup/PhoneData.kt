@@ -21,9 +21,21 @@ import java.io.IOException
 /** Reads what the phone has to back up, and puts it back. */
 object PhoneData {
     const val SETTINGS = "app/settings.json"
+    /** playlists, favourites and history, apart from the settings so each can be switched off on its own */
+    const val LIBRARY = "app/library.json"
     /** marks a second file with the same folder and name; no file name can hold it */
     private const val DOUBLE = '\u0001' 
-    private val appFolders = listOf("covers", PlaylistCovers.FOLDER, "lyrics")
+    private const val LYRICS = "lyrics"
+    private val appFolders = listOf("covers", PlaylistCovers.FOLDER, LYRICS)
+
+    /** Switched off by the user: what the backup already holds of it is left as it is (not updated, not deleted). */
+    fun leftOut(e: Entry, config: BackupConfig): Boolean = when (e.kind) {
+        Kind.SETTINGS -> if (e.path == LIBRARY) !config.libraryPart.value else !config.settingsPart.value
+        Kind.APP -> if (e.path.startsWith("app/$LYRICS/")) !config.lyrics.value else !config.pictures.value
+        Kind.SONG -> config.songs.value == 0 || (config.songs.value == 1 && !e.path.substringBeforeLast('/', "").contains("SUDOPLAY", true))
+        Kind.VOICE -> !config.voice.value
+        else -> false
+    }
 
     private data class FileInfo(val size: Long, val modified: Long, val name: String)
 
@@ -58,9 +70,15 @@ object PhoneData {
         val audio = if (canReadSongs(ctx)) MusicRepository(ctx).loadAudio(0, true) else MusicRepository.Audio(emptyList(), emptyList())
         val out = ArrayList<LocalItem>()
 
-        val settings = Backup.export(ctx, prefs, pictures = false, onPhone = (audio.songs + audio.voice).associate { it.id to SongPrint.of(it) }).toByteArray()
-        out += LocalItem(SETTINGS, settings.size.toLong(), 0, Kind.SETTINGS) { ByteArrayInputStream(settings) }
-        for (folder in appFolders) File(ctx.filesDir, folder).listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.sortedBy { it.name }?.forEach { f ->
+        val prints = (audio.songs + audio.voice).associate { it.id to SongPrint.of(it) }
+        fun addText(path: String, settings: Boolean) {
+            val bytes = Backup.export(ctx, prefs, pictures = false, onPhone = prints, settings = settings, library = !settings).toByteArray()
+            out += LocalItem(path, bytes.size.toLong(), 0, Kind.SETTINGS) { ByteArrayInputStream(bytes) }
+        }
+        if (config.settingsPart.value) addText(SETTINGS, true)
+        if (config.libraryPart.value) addText(LIBRARY, false)
+        val folders = appFolders.filter { if (it == LYRICS) config.lyrics.value else config.pictures.value }
+        for (folder in folders) File(ctx.filesDir, folder).listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.sortedBy { it.name }?.forEach { f ->
             out += LocalItem("app/$folder/${f.name}", f.length(), f.lastModified(), Kind.APP) { f.inputStream() }
         }
 
@@ -111,13 +129,13 @@ object PhoneData {
 
     class PhoneSink(private val ctx: Context) : BackupEngine.Sink {
         private val here: Set<Pair<String, Long>> = if (canReadSongs(ctx)) fileInfo(ctx).values.mapTo(HashSet()) { it.name.lowercase() to it.size } else emptySet()
-        var settings: String? = null; private set
+        private val texts = LinkedHashMap<String, String>()
 
         override fun has(entry: Entry) = Kind.isAudio(entry.kind) && (cleanName(entry.path).lowercase() to entry.size) in here
 
         override fun save(entry: Entry, file: File) {
             when {
-                entry.kind == Kind.SETTINGS -> settings = file.readText()
+                entry.kind == Kind.SETTINGS -> texts[entry.path] = file.readText()
                 entry.kind == Kind.APP -> saveAppFile(entry.path, file)
                 else -> saveAudio(entry.path, file)
             }
@@ -158,7 +176,13 @@ object PhoneData {
             }
         }
 
-        /** The settings go in last, once the files they mention are there. */
-        fun applySettings(): Boolean = settings?.let { Backup.import(ctx, ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE), it) }?.also { if (it) CoverStore.reload() } ?: false
+        /** The settings go in last, once the files they mention are there. False when there is nothing readable. */
+        fun applySettings(): Boolean {
+            val prefs = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE)
+            // an older backup has both halves in settings.json: the separate library file, when there is one, comes after it
+            val ok = texts.entries.sortedBy { if (it.key == LIBRARY) 1 else 0 }.map { Backup.import(ctx, prefs, it.value) }
+            if (ok.any { it }) { Backup.replaced = true; CoverStore.reload() }
+            return ok.isNotEmpty() && ok.all { it }
+        }
     }
 }

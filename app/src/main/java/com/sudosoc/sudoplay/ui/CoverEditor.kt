@@ -123,7 +123,7 @@ private fun GalleryDialog(onBack: () -> Unit, onPick: (Bitmap) -> Unit) {
     val t = LocalSudo.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val names = remember { (ctx.assets.list("covers") ?: emptyArray()).sorted() }
+    val pictures = remember { Themes.all.map { it.art }.filter { it != 0 } }
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(t.bgTop).systemBarsPadding()) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -131,11 +131,11 @@ private fun GalleryDialog(onBack: () -> Unit, onPick: (Bitmap) -> Unit) {
                 Text("Covers in SUDOPLAY", color = t.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                itemsIndexed(names) { _, n ->
-                    val thumb by produceState<Bitmap?>(null, n) { value = withContext(Dispatchers.IO) { loadAsset(ctx, n, 256) } }
+                itemsIndexed(pictures) { _, res ->
+                    val thumb by produceState<Bitmap?>(null, res) { value = withContext(Dispatchers.IO) { loadArt(ctx, res, 256) } }
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(t.surface)
-                            .clickable { scope.launch { withContext(Dispatchers.IO) { loadAsset(ctx, n, 1600) }?.let(onPick) } },
+                            .clickable { scope.launch { withContext(Dispatchers.IO) { loadArt(ctx, res, 1080) }?.let(onPick) } },
                     ) {
                         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
@@ -227,15 +227,12 @@ private fun renderCrop(src: Bitmap, scale: Float, offset: Offset, framePx: Float
 }
 
 // ------------------------------------------------------------ decoding helpers
-private fun loadAsset(ctx: Context, name: String, maxSide: Int): Bitmap? = runCatching {
-    ctx.assets.open("covers/$name").use { ins ->
-        val bytes = ins.readBytes()
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        var sample = 1
-        while (max(o.outWidth, o.outHeight) / (sample * 2) >= maxSide) sample *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
+private fun loadArt(ctx: Context, res: Int, maxSide: Int): Bitmap? = runCatching {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+    BitmapFactory.decodeResource(ctx.resources, res, o)
+    var sample = 1
+    while (max(o.outWidth, o.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    BitmapFactory.decodeResource(ctx.resources, res, BitmapFactory.Options().apply { inSampleSize = sample; inScaled = false })
 }.getOrNull()
 
 private fun decodeUri(ctx: Context, uri: Uri): Bitmap? = runCatching {

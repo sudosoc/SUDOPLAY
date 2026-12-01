@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.vector.VectorPath
 enum class IconStyle(val label: String) {
     Rounded("Rounded"), Filled("Filled"), Outlined("Outlined"), Sharp("Sharp"), TwoTone("Two-tone"),
     Line("Contour"), Heavy("Heavy"), Glass("Glass"), Bubble("Bubble"), Ink("Ink"),
+    Hairline("Hairline"), Chunky("Chunky"), Ghost("Ghost"), Dashed("Stitched"), Echo("Echo"), Pixel("Cut corners"),
+    Dots("LED dots"), Bits("8-bit"), Sketch("Hand drawn"), Neon("Neon tube"), Crystal("Crystal"), Beaded("Beaded"),
+    Halftone("Halftone"), Diamonds("Diamonds"), Stripes("Stripes"), Equal("Sound bars"), Stencil("Stencil"), Badge("Badge"),
 }
 
 val LocalIconStyle = compositionLocalOf { IconStyle.Rounded }
@@ -596,6 +599,7 @@ object I {
 private val restyleCache = HashMap<Pair<ImageVector, IconStyle>, ImageVector>()
 
 fun restyle(src: ImageVector, style: IconStyle): ImageVector = restyleCache.getOrPut(src to style) {
+    if (style in REDRAWN) return@getOrPut redraw(src, style)
     val b = ImageVector.Builder(
         src.name + "_" + style.name, src.defaultWidth, src.defaultHeight, src.viewportWidth, src.viewportHeight,
         src.tintColor, src.tintBlendMode, src.autoMirror,
@@ -614,6 +618,20 @@ fun restyle(src: ImageVector, style: IconStyle): ImageVector = restyleCache.getO
                     IconStyle.Glass -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 0.32f, ink, 1f, 1.0f, StrokeCap.Round, StrokeJoin.Round, 4f)
                     IconStyle.Bubble -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 1f, ink, 1f, 1.8f, StrokeCap.Round, StrokeJoin.Round, 4f)
                     IconStyle.Ink -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 1f, ink, 1f, 0.7f, StrokeCap.Butt, StrokeJoin.Miter, 5f)
+                    IconStyle.Hairline -> b.addPath(n.pathData, n.pathFillType, n.name, null, 1f, ink, 1f, 0.55f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                    IconStyle.Chunky -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 1f, ink, 1f, 2.5f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                    IconStyle.Ghost -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 0.55f, null, 1f, 0f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                    IconStyle.Dashed -> {
+                        b.addPath(n.pathData, n.pathFillType, n.name, ink, 0.18f, null, 1f, 0f, StrokeCap.Butt, StrokeJoin.Round, 4f)
+                        b.addPath(n.pathData, n.pathFillType, n.name, null, 1f, ink, 1f, 1.3f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                    }
+                    IconStyle.Echo -> {
+                        b.addGroup("echo", translationX = 1.3f, translationY = 1.3f)
+                        b.addPath(n.pathData, n.pathFillType, n.name, ink, 0.32f, null, 1f, 0f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                        b.clearGroup()
+                        b.addPath(n.pathData, n.pathFillType, n.name, ink, 1f, null, 1f, 0f, StrokeCap.Round, StrokeJoin.Round, 4f)
+                    }
+                    IconStyle.Pixel -> b.addPath(n.pathData, n.pathFillType, n.name, ink, 1f, ink, 1f, 1.5f, StrokeCap.Square, StrokeJoin.Bevel, 4f)
                     else -> b.addPath(n.pathData, n.pathFillType, n.name, n.fill, n.fillAlpha, n.stroke, n.strokeAlpha, n.strokeLineWidth, n.strokeLineCap, n.strokeLineJoin, n.strokeLineMiter)
                 }
             }

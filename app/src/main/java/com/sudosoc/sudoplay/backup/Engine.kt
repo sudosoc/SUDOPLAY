@@ -49,6 +49,7 @@ data class Manifest(val device: String, val deviceName: String, val time: Long, 
 
     companion object {
         const val NAME = "manifest.json"
+        const val SPARE = "manifest-spare.json"
         /** Throws when the text is not a SUDOPLAY list or is a newer format. */
         fun decode(bytes: ByteArray): Manifest {
             val o = JSONObject(String(bytes))
@@ -117,14 +118,28 @@ object BackupEngine {
     fun isSuspicious(missing: Int, before: Int, now: Int): Boolean =
         missing > 0 && ((missing >= 20 && missing * 5 >= before) || (missing >= 5 && missing * 2 > before) || (now == 0 && missing >= 3))
 
-    private fun readManifest(target: BackupTarget): Manifest {
-        val out = java.io.ByteArrayOutputStream()
-        target.get(Manifest.NAME, out)
-        return Manifest.decode(out.toByteArray())
+    /**
+     * Reads the list, from its second copy when the first is missing or unreadable (a folder cannot swap a file in one
+     * step, so a phone that died at that moment leaves only one of the two). Throws when neither can be read.
+     */
+    private fun readManifest(target: BackupTarget, names: Set<String>): Manifest {
+        var problem: Exception? = null
+        for (name in listOf(Manifest.NAME, Manifest.SPARE)) {
+            if (name !in names) continue
+            val out = java.io.ByteArrayOutputStream()
+            target.get(name, out)     // a connection problem is not damage: let it out
+            try { return Manifest.decode(out.toByteArray()) } catch (e: Exception) { if (problem == null) problem = e }
+        }
+        throw problem ?: IllegalStateException("No list")
     }
 
+    private fun hasManifest(names: Set<String>) = Manifest.NAME in names || Manifest.SPARE in names
+
     /** The backup's list, or null when there is no backup yet. */
-    fun look(target: BackupTarget): Manifest? = if (Manifest.NAME in target.list()) readManifest(target) else null
+    fun look(target: BackupTarget): Manifest? {
+        val names = target.list().keys
+        return if (hasManifest(names)) readManifest(target, names) else null
+    }
 
     private fun hashOf(item: LocalItem, stop: () -> Boolean): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -155,11 +170,12 @@ object BackupEngine {
         target: BackupTarget, items: List<LocalItem>, device: String, deviceName: String, cache: HashCache,
         missing: Missing = Missing.Ask, takeOver: Boolean = false, now: Long = System.currentTimeMillis(),
         progress: (Progress) -> Unit = {}, stop: () -> Boolean = { false }, restoredFrom: String? = null,
+        leftOut: (Entry) -> Boolean = { false },
     ): Outcome {
         val remote = target.list()
         var previous: Manifest? = null
-        if (Manifest.NAME in remote) {
-            try { previous = readManifest(target) }
+        if (hasManifest(remote.keys)) {
+            try { previous = readManifest(target, remote.keys) }
             catch (e: IOException) { throw e }
             catch (e: Exception) { if (!takeOver) return Outcome.Ask(Question(damaged = true)) }
         }
@@ -189,12 +205,18 @@ object BackupEngine {
 
         // 2. what disappeared from the phone since last time
         val present = entries.mapTo(HashSet()) { it.hash }
-        val gone = before.filter { Kind.isAudio(it.kind) && !it.kept && it.hash !in present }.distinctBy { it.hash }
-        val countBefore = before.count { Kind.isAudio(it.kind) && !it.kept }
+        // (what the user switched off did not disappear: it stays in the backup untouched. Neither did a file that
+        // is still in its place with new content, such as a song whose tags were edited)
+        val chosen = before.filterNot(leftOut)
+        val here = entries.mapTo(HashSet()) { it.path }
+        val gone = chosen.filter { Kind.isAudio(it.kind) && !it.kept && it.hash !in present && it.path !in here }.distinctBy { it.hash }
+        val countBefore = chosen.count { Kind.isAudio(it.kind) && !it.kept }
         if (missing == Missing.Ask && isSuspicious(gone.size, countBefore, entries.count { Kind.isAudio(it.kind) }))
             return Outcome.Ask(Question(missing = gone.size, before = countBefore))
-        val kept = before.filter { Kind.isAudio(it.kind) && it.kept && it.hash !in present } + if (missing == Missing.Keep) gone.map { it.copy(kept = true) } else emptyList()
+        val kept = chosen.filter { Kind.isAudio(it.kind) && it.kept && it.hash !in present } + if (missing == Missing.Keep) gone.map { it.copy(kept = true) } else emptyList()
         entries += kept
+        val paths = entries.mapTo(HashSet()) { it.path }
+        entries += before.filter { leftOut(it) && it.path !in paths }
 
         // 3. send what the backup does not hold
         val wanted = entries.distinctBy { it.hash }
@@ -231,13 +253,16 @@ object BackupEngine {
         if (stop()) throw Cancelled()
         val manifest = Manifest(device, deviceName, now, stored)
         val bytes = manifest.encode()
+        // the spare first: whatever happens from here on, one complete list is always there
+        target.put(Manifest.SPARE, bytes.size.toLong(), bytes.inputStream())
         target.put(Manifest.NAME, bytes.size.toLong(), bytes.inputStream())
         cache.save()
         val referenced = stored.mapTo(HashSet()) { it.blob }
         val orphans = remote.keys.filter { it.startsWith(Entry.BLOB) && it !in referenced }
         orphans.forEach { runCatching { target.delete(it) } }
         val stillThere = stored.mapTo(HashSet()) { it.hash }
-        val removed = before.filter { Kind.isAudio(it.kind) && it.hash !in stillThere }.distinctBy { it.hash }.size
+        val pathsNow = stored.mapTo(HashSet()) { it.path }
+        val removed = before.filter { Kind.isAudio(it.kind) && it.hash !in stillThere && it.path !in pathsNow }.distinctBy { it.hash }.size
         val audio = stored.count { Kind.isAudio(it.kind) }
         progress(Progress(false, toSend.size, toSend.size, total, total, ""))
         return Outcome.Done(Report(sentCount, sent, wanted.size - toSend.size, removed, skipped, audio, manifest.bytes))

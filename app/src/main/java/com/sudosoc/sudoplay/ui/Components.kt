@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -67,19 +68,20 @@ fun rememberArt(song: Song?, size: Int): State<Bitmap?> {
 @Composable
 fun Artwork(song: Song?, modifier: Modifier = Modifier, size: Int = 256, corner: Dp = 12.dp, shape: Shape? = null) {
     val bmp by rememberArt(song, size)
-    ArtImage(bmp, modifier, corner, shape)
+    ArtImage(bmp, modifier, corner, shape, song?.id)
 }
 
 @Composable
-fun ArtImage(bmp: Bitmap?, modifier: Modifier = Modifier, corner: Dp = 12.dp, shape: Shape? = null) {
+fun ArtImage(bmp: Bitmap?, modifier: Modifier = Modifier, corner: Dp = 12.dp, shape: Shape? = null, seed: Long? = null) {
     val t = LocalSudo.current
+    val fallback = if (bmp == null) rememberThemeArt(songArt(t, seed), small = true) else null
     Box(
         modifier
             .clip(shape ?: RoundedCornerShape(corner))
             .background(Brush.linearGradient(listOf(t.primary.copy(alpha = 0.55f), t.secondary.copy(alpha = 0.55f)))),
         contentAlignment = Alignment.Center,
     ) {
-        val b = bmp
+        val b = bmp ?: fallback
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(I.MusicNote, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.fillMaxSize(0.45f))
     }
@@ -89,72 +91,39 @@ fun ArtImage(bmp: Bitmap?, modifier: Modifier = Modifier, corner: Dp = 12.dp, sh
 @Composable
 fun Modifier.sudoPanel(shape: Shape = RoundedCornerShape(20.dp)): Modifier {
     val t = LocalSudo.current
-    return when (t.style) {
-        Style.Solid -> this.clip(shape).background(t.surface)
-        Style.Glass, Style.Live -> this.clip(shape)
-            .background(if (t.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.50f))
-            .border(1.dp, (if (t.dark) Color.White else Color.White).copy(alpha = if (t.dark) 0.18f else 0.7f), shape)
-        Style.Art -> this.clip(shape)
-            .background(if (t.dark) Color.Black.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.55f))
-            .border(1.dp, t.text.copy(alpha = 0.10f), shape)
-        Style.Gradient -> this.clip(shape)
-            .background(Brush.linearGradient(listOf(t.primary.copy(alpha = 0.24f), t.secondary.copy(alpha = 0.18f))))
-            .border(1.dp, t.text.copy(alpha = 0.10f), shape)
-        Style.Soft -> this.shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.5f))
-            .background(t.surface, shape)
-            .border(1.dp, Color.White.copy(alpha = if (t.dark) 0.06f else 0.7f), shape)
-        Style.Outline -> this.clip(shape)
-            .border(1.5.dp, t.primary.copy(alpha = 0.6f), shape)
-    }
+    val base = this.clip(shape)
+    return if (t.style == Style.Basic) base.background(t.surface)
+    else base
+        .background(Brush.verticalGradient(
+            if (t.dark) listOf(lerp(t.surface, Color.White, 0.04f).copy(alpha = 0.88f), t.surface.copy(alpha = 0.66f))
+            else listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.52f)),
+        ))
+        .border(1.dp, Brush.verticalGradient(
+            if (t.dark) listOf(Color.White.copy(alpha = 0.14f), t.primary.copy(alpha = 0.10f)) else listOf(Color.White, t.primary.copy(alpha = 0.14f)),
+        ), shape)
 }
 
 @Composable
-fun SudoBackground(artSong: Song?, content: @Composable BoxScope.() -> Unit) {
-    val t = LocalSudo.current
-    val bmp by rememberArt(artSong, 256)
+fun SudoBackground(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        AppBackdrop(if (t.style == Style.Art) bmp else null)
+        AppBackdrop()
         content()
     }
 }
 
-/** The themed app background (gradient + glow blobs, or blurred artwork for the Art style). */
+/** The themed app background: a deep gradient with two soft lights in the theme's accent colours. */
 @Composable
-fun AppBackdrop(art: Bitmap?) {
+fun AppBackdrop() {
     val t = LocalSudo.current
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.bgTop, t.bgBottom)))) {
-        when (t.style) {
-            Style.Glass, Style.Gradient -> {
-                Box(Modifier.fillMaxSize().drawBehind {
-                    val r = size.width * 0.9f
-                    drawCircle(
-                        Brush.radialGradient(listOf(t.primary.copy(alpha = 0.35f), Color.Transparent),
-                            center = Offset(size.width * 0.1f, size.height * 0.12f), radius = r),
-                        radius = r, center = Offset(size.width * 0.1f, size.height * 0.12f),
-                    )
-                    drawCircle(
-                        Brush.radialGradient(listOf(t.secondary.copy(alpha = 0.32f), Color.Transparent),
-                            center = Offset(size.width * 0.95f, size.height * 0.75f), radius = r),
-                        radius = r, center = Offset(size.width * 0.95f, size.height * 0.75f),
-                    )
-                })
-            }
-            Style.Art -> {
-                art?.let {
-                    Image(
-                        it.asImageBitmap(), null,
-                        Modifier.fillMaxSize().blur(48.dp).alpha(if (t.dark) 0.75f else 0.55f),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                Box(Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(t.bgTop.copy(alpha = 0.35f), t.bgBottom.copy(alpha = 0.85f)))
-                ))
-            }
-            Style.Live -> {}
-            Style.Solid, Style.Soft, Style.Outline -> {}
-        }
-        t.live?.let { LiveLayer(it, listOf(t.bgTop, t.primary, t.secondary, t.text), animated = true) }
+        if (t.style != Style.Basic) Box(Modifier.fillMaxSize().drawBehind {
+            fun light(color: Color, x: Float, y: Float, r: Float) = drawCircle(
+                Brush.radialGradient(listOf(color, Color.Transparent), center = Offset(x, y), radius = r), radius = r, center = Offset(x, y),
+            )
+            val strength = if (t.dark) 1f else 0.6f
+            light(t.primary.copy(alpha = 0.20f * strength), size.width * 0.92f, 0f, size.width * 0.95f)
+            light(t.secondary.copy(alpha = 0.10f * strength), 0f, size.height * 0.82f, size.width * 0.9f)
+        })
     }
 }
 
@@ -257,11 +226,12 @@ fun MiniPlayer(vm: PlayerViewModel, sheet: SheetState) {
             }
             IconButton(onClick = { vm.haptics.click(); vm.next() }) { Icon(I.SkipNext, Tr.t("Next"), tint = t.text) }
         }
+        // the song's own waveform, filling as it plays
         val p = if (vm.duration > 0) (vm.position.toFloat() / vm.duration).coerceIn(0f, 1f) else 0f
-        LinearProgressIndicator(
-            progress = { p }, modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = t.primary, trackColor = Color.Transparent,
-        )
+        val wave = if (vm.waveFor == song.id) vm.wave else null
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 7.dp).height(16.dp)) {
+            studioWave(p, t.primary, t.text.copy(alpha = 0.28f), song.id, wave)
+        }
     }
 }
 

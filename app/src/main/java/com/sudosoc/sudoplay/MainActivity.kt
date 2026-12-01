@@ -66,6 +66,12 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_QUERY = "query"
     }
 
+    override fun onResume() {
+        super.onResume()
+        // the app can stay in memory for days: look again when it comes back to the front (a few times a day at most)
+        vm.checkForUpdate()
+    }
+
     override fun onStop() {
         super.onStop()
         // after an update the entries of the chosen logo are switched on; done while leaving, so nothing changes in front of you
@@ -78,6 +84,7 @@ class MainActivity : ComponentActivity() {
         com.sudosoc.sudoplay.data.NetState.start(this)
         com.sudosoc.sudoplay.data.TagWriter.recover(this)
         com.sudosoc.sudoplay.backup.BackupSchedule.apply(this)
+        com.sudosoc.sudoplay.ui.AppShortcuts.publish(this, com.sudosoc.sudoplay.ui.Logos.chosen(this))
         enableEdgeToEdge()
         // a screen rotation or a return from the recent apps list must not repeat "shuffle all" and the like
         if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleIntent(intent)

@@ -120,7 +120,7 @@ fun ClipScreen(vm: PlayerViewModel, song: Song, onClose: () -> Unit) {
         }
     }
 
-    SudoBackground(song) {
+    SudoBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(I.KeyboardArrowDown, null, tint = t.text, modifier = Modifier.size(30.dp)) }

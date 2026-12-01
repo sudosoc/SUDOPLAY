@@ -41,6 +41,13 @@ jobs:
           SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease --no-daemon && cp app/build/outputs/apk/release/app-release.apk "SUDOPLAY-${{ steps.v.outputs.ver }}.apk"
+      # the app shows these notes in its update window: the CHANGELOG section, then the Arabic one when there is one
+      - name: Release notes
+        if: steps.v.outputs.new == 'true'
+        run: |
+          ver="${{ steps.v.outputs.ver }}"
+          awk -v head="## v$ver" '$0==head{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          if [ -f "docs/notes-ar/$ver.md" ]; then echo >> notes.md; cat "docs/notes-ar/$ver.md" >> notes.md; fi
       - if: steps.v.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -48,4 +55,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: SUDOPLAY ${{ steps.v.outputs.ver }}
           files: SUDOPLAY-${{ steps.v.outputs.ver }}.apk
-          generate_release_notes: true
+          body_path: notes.md

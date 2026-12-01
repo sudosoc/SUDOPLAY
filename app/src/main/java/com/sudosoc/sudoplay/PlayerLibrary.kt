@@ -223,21 +223,6 @@ fun PlayerViewModel.checkPlaylist(id: String, done: () -> Unit) {
     }
 }
 
-fun PlayerViewModel.dismissUpdate() { update?.let { prefs.edit().putString("update_dismissed", it.version).apply() }; update = null }
-
-/** [asked] = the user pressed "Check now": answer even when there is nothing new, and ignore "Later". */
-fun PlayerViewModel.checkForUpdate(asked: Boolean = false) {
-    val day = 24 * 60 * 60 * 1000L
-    if (!asked && (!settings.updateCheck.value || offline || System.currentTimeMillis() - prefs.getLong("update_at", 0) < day)) return
-    viewModelScope.launch {
-        val result = withContext(Dispatchers.IO) { runCatching { com.sudosoc.sudoplay.data.Updates.latest() } }
-        if (result.isSuccess) prefs.edit().putLong("update_at", System.currentTimeMillis()).apply()
-        val newer = result.getOrNull()?.takeIf { com.sudosoc.sudoplay.data.Updates.isNewer(it.version, com.sudosoc.sudoplay.ui.APP_VERSION) }
-        if (newer != null && (asked || prefs.getString("update_dismissed", null) != newer.version)) update = newer
-        else if (asked) android.widget.Toast.makeText(ctx, com.sudosoc.sudoplay.ui.Tr.t(if (result.isFailure) "Could not check right now" else "You have the latest version"), android.widget.Toast.LENGTH_SHORT).show()
-    }
-}
-
 // ---- export a playlist ----
 fun PlayerViewModel.playlistM3u(id: String): String {
     val p = store.get(id) ?: return ""
@@ -278,7 +263,7 @@ internal fun PlayerViewModel.usedSongIds(): Set<Long> = buildSet {
 internal fun PlayerViewModel.reconcileIds() {
     if (!hasLibraryAccess || (rawSongs.isEmpty() && rawVoice.isEmpty())) return
     // a restore has replaced the files and the app is about to start again: what is in memory must not be written over them
-    if (com.sudosoc.sudoplay.backup.BackupRunner.state.restored != null) return
+    if (com.sudosoc.sudoplay.data.Backup.replaced) return
     val saved = songIndex.load()
     val now = (rawSongs + rawVoice).associate { it.id to com.sudosoc.sudoplay.data.SongPrint.of(it) }
     val used = usedSongIds()

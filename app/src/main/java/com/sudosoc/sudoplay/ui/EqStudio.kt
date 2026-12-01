@@ -48,12 +48,6 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
 
-@Composable
-private fun sliderColors(): SliderColors {
-    val t = LocalSudo.current
-    return SliderDefaults.colors(thumbColor = t.primary, activeTrackColor = t.primary, inactiveTrackColor = t.text.copy(alpha = 0.2f))
-}
-
 private val STUDIO_TABS = listOf("Scenes", "EQ", "Tone", "Space", "Dynamics", "Output")
 
 /** Full-screen sound studio. The graph on top is always the live view; the tabs below hold every control, grouped by what they do. */
@@ -66,7 +60,7 @@ fun EqStudio(vm: PlayerViewModel, onClose: () -> Unit) {
     var sel by rememberSaveable { mutableIntStateOf(5) }
     BackHandler(onBack = onClose)
 
-    SudoBackground(vm.current) {
+    SudoBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(I.KeyboardArrowDown, null, tint = t.text, modifier = Modifier.size(30.dp)) }
@@ -81,9 +75,7 @@ fun EqStudio(vm: PlayerViewModel, onClose: () -> Unit) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AnalyzerPanel(vm, sel) { sel = it }
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    STUDIO_TABS.forEachIndexed { i, n -> Pill(n, tab == i) { tab = i } }
-                }
+                StudioTabs(tab) { tab = it }
 
                 when (tab) {
                     0 -> ScenesTab(vm) { saving = true }
@@ -175,7 +167,7 @@ private fun EqTab(vm: PlayerViewModel, sel: Int, onSel: (Int) -> Unit) {
     val fx = vm.fx
     var showBands by rememberSaveable { mutableStateOf(false) }
     SectionCard(vm, FxSection.Param, "Parametric EQ", I.Tune,
-        "10 bands you can place anywhere. Drag a dot on the graph: sideways = frequency, up / down = boost or cut. Double-tap a dot to flatten it.",
+        "10 bands. Move the faders to boost or cut. On “EQ + spectrum” you can also drag a dot sideways to change its frequency. Double-tap to flatten.",
         builtIn = { ParamPresets.all.forEach { p -> val st = p.apply(fx); Pill(p.name, FxSection.Param.matches(fx, st)) { vm.applySection(FxSection.Param, st) } } },
     ) {
         Pill(if (showBands) "Hide band controls" else "Edit bands", showBands) { showBands = !showBands }
@@ -434,12 +426,13 @@ private fun AnalyzerPanel(vm: PlayerViewModel, sel: Int, onSel: (Int) -> Unit) {
     var range by rememberSaveable { mutableIntStateOf(12) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("EQ + spectrum", "Spectrogram", "Scope").forEachIndexed { i, n -> Pill(n, mode == i) { mode = i } }
-            if (mode == 0) listOf(6, 12, 18).forEach { r -> Pill("±$r dB", range == r) { range = r } }
+            listOf("Faders", "EQ + spectrum", "Spectrogram", "Scope").forEachIndexed { i, n -> Pill(n, mode == i) { mode = i } }
+            if (mode <= 1) listOf(6, 12, 18).forEach { r -> Pill("±$r dB", range == r) { range = r } }
         }
         when (mode) {
-            0 -> ParamGraph(vm, sel, range, onSel)
-            1 -> Spectrogram()
+            0 -> EqFaders(vm, sel, range, onSel)
+            1 -> ParamGraph(vm, sel, range, onSel)
+            2 -> Spectrogram()
             else -> Scope()
         }
     }
@@ -509,7 +502,7 @@ private fun FxSlider(label: String, shown: String, value: Float, range: ClosedFl
             Text(label, Modifier.weight(1f), color = t.text, style = MaterialTheme.typography.labelLarge)
             Text(shown, color = t.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         }
-        Slider(value.coerceIn(range), onChange, valueRange = range, onValueChangeFinished = onDone, colors = sliderColors())
+        GlowSlider(value.coerceIn(range), onChange, range, onDone)
         if (hint != null) Hint(hint)
     }
 }

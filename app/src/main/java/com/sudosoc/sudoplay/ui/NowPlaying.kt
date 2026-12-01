@@ -115,13 +115,14 @@ fun playerButtons(s: AppSettings) = PlayerButtons(
 class PlayerSnapshot(
     val title: String, val artist: String, val position: Long, val duration: Long,
     val playing: Boolean, val shuffle: Boolean, val repeat: Int, val fav: Boolean, val seed: Long,
+    val index: Int = 0, val count: Int = 0, val next: String = "",
 )
 
 class PlayerActions(
     val onClose: () -> Unit = {}, val onFav: () -> Unit = {}, val onAdd: () -> Unit = {},
     val onLyrics: () -> Unit = {}, val onQueue: () -> Unit = {},
     val onShuffle: () -> Unit = {}, val onPrev: () -> Unit = {}, val onPlay: () -> Unit = {}, val onNext: () -> Unit = {}, val onRepeat: () -> Unit = {},
-    val onSeek: (Float) -> Unit = {}, val onSeekDone: () -> Unit = {}, val onMore: () -> Unit = {},
+    val onSeek: (Float) -> Unit = {}, val onSeekDone: () -> Unit = {}, val onMore: () -> Unit = {}, val onHeader: () -> Unit = {},
 )
 
 // ============================================================================ entry
@@ -143,7 +144,8 @@ internal fun PlayerContent(vm: PlayerViewModel, pt: PlayerTheme, sheet: SheetSta
     val s = vm.settings
     val song = vm.current
     val view = LocalView.current
-    val art by rememberArt(song, 640)
+    val own by rememberArt(song, 640)
+    val art = own ?: song?.let { rememberThemeArt(songArt(t, it.id), small = false) }
 
     var mode by remember { mutableIntStateOf(if (s.lyricsDefault.value) 1 else 0) } // 0 art, 1 lyrics, 2 queue
     var coverFor by remember { mutableStateOf<Song?>(null) }
@@ -228,7 +230,9 @@ internal fun PlayerContent(vm: PlayerViewModel, pt: PlayerTheme, sheet: SheetSta
     val snap = PlayerSnapshot(
         song?.title ?: "—", song?.artist ?: "", shown, vm.duration, vm.isPlaying, vm.shuffle, vm.repeatMode,
         song?.let { vm.store.isFav(it.id) } ?: false, song?.id ?: 0L,
+        vm.queueIndex, vm.queue.size, vm.queue.getOrNull(vm.queueIndex + 1)?.title.orEmpty(),
     )
+    var pickHeader by remember { mutableStateOf(false) }
     val actions = PlayerActions(
         onClose = { sheet.close() },
         onMore = { if (song != null) moreOpen = true },
@@ -241,9 +245,21 @@ internal fun PlayerContent(vm: PlayerViewModel, pt: PlayerTheme, sheet: SheetSta
         onPlay = { vm.haptics.click(); vm.togglePlay() },
         onNext = { vm.haptics.click(); vm.next() },
         onRepeat = { vm.haptics.click(); vm.cycleRepeat() },
+        onHeader = { vm.haptics.tick(); pickHeader = true },
         onSeek = { drag = it * dur },
         onSeekDone = { drag?.let { vm.seekTo(it.toLong()); vm.haptics.tick() }; drag = null },
     )
+
+    if (pickHeader) SudoSheet({ pickHeader = false }, title = "Top of the player") { close ->
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 440.dp)) {
+            items(NowHeaders.all.size, key = { NowHeaders.all[it].first }) { i ->
+                val id = NowHeaders.all[i].first
+                NowHeaderChoice(id, HeaderInfo(snap.title, snap.artist, snap.position, snap.duration, true, snap.index, snap.count, snap.next), s.nowHeader.value == id) {
+                    s.nowHeader.set(id); vm.haptics.click(); close()
+                }
+            }
+        }
+    }
 
     val queueMid: @Composable BoxScope.() -> Unit = { QueueList(vm) }
     val lyricsMid: @Composable BoxScope.() -> Unit = { LyricsView(vm) }
@@ -257,6 +273,7 @@ internal fun PlayerContent(vm: PlayerViewModel, pt: PlayerTheme, sheet: SheetSta
                 abSlot = { AbButton(vm) },
                 topChip = { DownloadChip(vm) },
                 middle = middle,
+                header = s.nowHeader.value,
                 extras = {
                     btn.chips.forEach { id ->
                         when (id) {
@@ -312,120 +329,12 @@ fun PlayerLayout(
     abSlot: (@Composable () -> Unit)? = null,
     extras: @Composable RowScope.() -> Unit = {},
     topChip: (@Composable () -> Unit)? = null,
+    header: String = NowHeaders.DEFAULT,
 ) {
-    val t = LocalSudo.current
-    Column(modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 8.dp)) {
-        // ---- top bar
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = act.onClose) { Icon(I.KeyboardArrowDown, "Close player", tint = t.text, modifier = Modifier.size(32.dp)) }
-            Spacer(Modifier.size(48.dp)); Spacer(Modifier.size(48.dp))
-            Text(
-                when (mode) { 1 -> "Lyrics"; 2 -> "Queue"; else -> "Now playing" }, color = t.text.copy(alpha = 0.8f),
-                modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            )
-            val topShown = btn.top.filter { (it == "lyrics" && btn.lyrics) || (it == "queue" && btn.queue) }
-            topShown.forEach { id ->
-                if (id == "lyrics") IconButton(onClick = act.onLyrics) { Icon(I.Lyrics, null, tint = if (mode == 1) t.primary else t.text) }
-                else IconButton(onClick = act.onQueue) { Icon(I.QueueMusic, null, tint = if (mode == 2) t.primary else t.text) }
-            }
-            repeat(2 - topShown.size) { Spacer(Modifier.size(48.dp)) }
-            IconButton(onClick = act.onMore) { Icon(I.MoreVert, "More options", tint = t.text) }
-        }
-        if (topChip != null) Box(Modifier.padding(bottom = 4.dp)) { topChip() }
-
-        // ---- art / lyrics / queue
-        Box(
-            Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { onArtBounds(if (mode == 0) it.boundsInRoot() else null) },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (middle != null) middle()
-            else if (pt.bg != PBg.FullBleed) BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val side = minOf(maxWidth, maxHeight)
-                val progress = if (snap.duration > 0) (snap.position.toFloat() / snap.duration).coerceIn(0f, 1f) else 0f
-                PlayerArt(pt, art, side, snap.playing, progress, animated)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // ---- title + favorite
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(snap.title, color = t.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(snap.artist, color = t.text.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            btn.title.forEach { id ->
-                if (id == "fav" && btn.fav) IconButton(onClick = act.onFav) {
-                    Icon(if (snap.fav) I.Favorite else I.FavoriteBorder, null, tint = if (snap.fav) t.primary else t.text)
-                }
-                if (id == "add" && btn.playlist) IconButton(onClick = act.onAdd) { Icon(I.Add, null, tint = t.text) }
-            }
-        }
-
-        // ---- seek bar
-        val dur = snap.duration.coerceAtLeast(1L).toFloat()
-        SeekBar(
-            style = seekStyle, progress = snap.position / dur, onChange = act.onSeek, onDone = act.onSeekDone,
-            seed = snap.seed, interactive = interactive, animated = animated,
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(fmt(snap.position), color = t.text.copy(alpha = 0.65f), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.weight(1f))
-            if (btn.ab) { if (abSlot != null) abSlot() else Text("A–B", color = t.text.copy(alpha = 0.7f), fontSize = 12.sp) }
-            Spacer(Modifier.weight(1f))
-            Text(fmt(snap.duration), color = t.text.copy(alpha = 0.65f), style = MaterialTheme.typography.labelMedium)
-        }
-
-        // ---- transport
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            btn.transport.forEach { id ->
-                when (id) {
-                    "shuffle" -> if (btn.shuffle) IconButton(onClick = act.onShuffle) { Icon(I.Shuffle, null, tint = if (snap.shuffle) t.primary else t.text.copy(alpha = 0.7f)) }
-                    "prev" -> if (btn.prev) IconButton(onClick = act.onPrev) { Icon(I.SkipPrevious, null, tint = t.text, modifier = Modifier.size(38.dp)) }
-                    "play" -> PlayButton(pt, snap.playing, act.onPlay)
-                    "next" -> if (btn.next) IconButton(onClick = act.onNext) { Icon(I.SkipNext, null, tint = t.text, modifier = Modifier.size(38.dp)) }
-                    "repeat" -> if (btn.repeat) IconButton(onClick = act.onRepeat) {
-                        Icon(
-                            if (snap.repeat == Player.REPEAT_MODE_ONE) I.RepeatOne else I.Repeat, null,
-                            tint = if (snap.repeat == Player.REPEAT_MODE_OFF) t.text.copy(alpha = 0.7f) else t.primary,
-                        )
-                    }
-                }
-            }
-        }
-
-        // ---- extras
-        if (btn.anyChip) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, content = extras)
+    val parts = PlayerParts(pt, art, snap, btn, seekStyle, mode, act, animated, interactive, onArtBounds, middle, abSlot, extras, header)
+    Column(modifier.fillMaxSize()) {
+        parts.TopBar()
+        if (topChip != null) Box(Modifier.padding(start = 22.dp, bottom = 4.dp)) { topChip() }
+        parts.Body(this)
     }
 }
-
-@Composable
-internal fun PlayButton(pt: PlayerTheme, playing: Boolean, onClick: () -> Unit) {
-    val t = LocalSudo.current
-    val icon = if (playing) I.Pause else I.PlayArrow
-    when (pt.controls) {
-        PControls.Gradient -> CircleIcon(onClick, size = 72.dp) { Icon(icon, null, tint = t.onAccent, modifier = Modifier.size(40.dp)) }
-        PControls.Outline -> Box(Modifier.size(72.dp).clip(CircleShape).border(2.5.dp, t.primary, CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = t.primary, modifier = Modifier.size(40.dp))
-        }
-        PControls.Plain -> IconButton(onClick, Modifier.size(72.dp)) { Icon(icon, null, tint = t.text, modifier = Modifier.size(60.dp)) }
-        PControls.Pill -> Box(
-            Modifier.size(width = 108.dp, height = 60.dp).clip(RoundedCornerShape(30.dp))
-                .background(Brush.horizontalGradient(listOf(t.primary, t.secondary))).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = t.onAccent, modifier = Modifier.size(36.dp)) }
-        PControls.Glass -> Box(
-            Modifier.size(72.dp).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f))))
-                .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = t.text, modifier = Modifier.size(38.dp)) }
-        PControls.Neon -> Box(
-            Modifier.size(72.dp).drawBehind {
-                for (i in 1..6) drawCircle(t.primary.copy(alpha = 0.10f * (7 - i) / 6f), size.minDimension / 2f + i * 3.dp.toPx(), style = Stroke(3.dp.toPx()))
-            }.clip(CircleShape).border(2.dp, t.primary, CircleShape).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = t.primary, modifier = Modifier.size(38.dp)) }
-    }
-}
-

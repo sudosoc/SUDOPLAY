@@ -203,6 +203,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         com.sudosoc.sudoplay.online.DownloadCenter.alreadySaved = { item, extra -> localMatch(item, extra)?.id }
         com.sudosoc.sudoplay.online.AppCore.libraryChanged = { refreshLibrary() }
         store.onAdd = { sid -> rememberOnline(sid) }
+        com.sudosoc.sudoplay.data.Updates.tidy(ctx, com.sudosoc.sudoplay.ui.APP_VERSION)
         checkForUpdate()
         // followed playlists: look for new songs a little after opening, when it has been a while
         viewModelScope.launch {
@@ -276,6 +277,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- new version ----
     var update by mutableStateOf<com.sudosoc.sudoplay.data.Updates.Release?>(null); internal set
+    var updateStage by mutableStateOf<UpdateStage>(UpdateStage.Offer); internal set
+    internal var updateJob: kotlinx.coroutines.Job? = null
     // ---- bookmarks (a note + a timestamp, on any song) ----
     class Bookmark(val ms: Long, val note: String)
     var bookmarks by mutableStateOf(loadBookmarks()); internal set
@@ -439,7 +442,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 if (lyricsFor == cur.id) lyrics = l
             }
         }
-        if (cur != null && isPlaying && cur.id != lastCounted && settings.countPlays.value && cur.id !in voiceIds) {
+        if (cur != null && isPlaying && cur.id != lastCounted && settings.countPlays.value && cur.id !in voiceIds && !com.sudosoc.sudoplay.data.Backup.replaced) {
             lastCounted = cur.id
             plays = plays + (cur.id to ((plays[cur.id] ?: 0) + 1))
             recent = (listOf(cur.id) + recent.filter { it != cur.id }).take(50)

@@ -46,7 +46,7 @@ class BackupFlowTest {
         PlaylistCovers.file(ctx, list.id).apply { parentFile!!.mkdirs(); writeText("picture") }
 
         val first = (BackupRunner.backup(ctx)!!.getOrThrow() as Outcome.Done).report
-        assertEquals(2, first.uploaded)
+        assertEquals("settings, library and the picture", 3, first.uploaded)
         assertTrue(config.lastTime > 0)
         // nothing changed: nothing is sent
         assertEquals(0, (BackupRunner.backup(ctx)!!.getOrThrow() as Outcome.Done).report.uploaded)
@@ -61,6 +61,42 @@ class BackupFlowTest {
         // the choices about the backup itself are not part of what was restored
         assertEquals(0, config.songs.value.let { BackupConfig(ctx).songs.value })
         BackupRunner.clearRestored()
+    }
+
+    @Test fun aSwitchedOffPartKeepsItsEarlierCopy() {
+        val store = dir.newFolder("store")
+        BackupRunner.targetFor = { _, _ -> FileTarget(store) }
+        val config = BackupConfig(ctx)
+        config.where.set(""); config.songs.set(0); config.voice.set(false); config.libraryPart.set(true); config.pictures.set(true)
+        prefs.edit().clear().putString("theme", "first").putString("plays", "1:5").commit()
+        File(ctx.filesDir, "playlists.json").writeText("""[{"id":"p","name":"Old list","songs":[]}]""")
+        BackupRunner.backup(ctx)!!.getOrThrow()
+        // playlists switched off: later changes to them stay out, and the earlier copy stays in
+        config.libraryPart.set(false)
+        File(ctx.filesDir, "playlists.json").writeText("""[{"id":"q","name":"New list","songs":[]}]""")
+        prefs.edit().putString("theme", "second").commit()
+        BackupRunner.backup(ctx)!!.getOrThrow()
+        val paths = BackupEngine.look(FileTarget(store))!!.entries.map { it.path }
+        assertTrue(PhoneData.LIBRARY in paths); assertTrue(PhoneData.SETTINGS in paths)
+        prefs.edit().putString("theme", "third").putString("plays", "9:9").commit()
+        BackupRunner.restore(ctx, songs = false, settings = true)!!.getOrThrow()
+        assertEquals("second", prefs.getString("theme", null))
+        assertEquals("1:5", prefs.getString("plays", null))
+        assertTrue(File(ctx.filesDir, "playlists.json").readText().contains("Old list"))
+        config.libraryPart.set(true)
+        BackupRunner.clearRestored()
+    }
+
+    @Test fun aFileWithOneHalfReplacesOnlyThatHalf() {
+        prefs.edit().clear().putString("theme", "a").putString("recent", "1").putLong("lec_7", 100).commit()
+        File(ctx.filesDir, "playlists.json").writeText("""[{"id":"p","name":"Mine","songs":[]}]""")
+        val onlySettings = com.sudosoc.sudoplay.data.Backup.export(ctx, prefs, library = false)
+        prefs.edit().putString("theme", "b").putString("recent", "2").putString("extra_setting", "x").commit()
+        File(ctx.filesDir, "playlists.json").writeText("""[{"id":"q","name":"Later","songs":[]}]""")
+        assertTrue(com.sudosoc.sudoplay.data.Backup.import(ctx, prefs, onlySettings))
+        assertEquals("a", prefs.getString("theme", null)); assertEquals(null, prefs.getString("extra_setting", null))
+        assertEquals("2", prefs.getString("recent", null)); assertEquals(100L, prefs.getLong("lec_7", 0))
+        assertTrue(File(ctx.filesDir, "playlists.json").readText().contains("Later"))
     }
 
     @Test fun aQuestionIsRememberedForTheSettingsPage() {

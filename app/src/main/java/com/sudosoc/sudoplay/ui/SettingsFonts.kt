@@ -204,7 +204,8 @@ internal fun LogosPage(vm: PlayerViewModel, onBack: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         LogoImage(n, 64.dp)
-                        Text(Logos.names[n], color = if (on) t.primary else t.text.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                        Text(Logos.names[n], color = if (on) t.primary else t.text.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 2, minLines = 2, lineHeight = 12.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

@@ -64,18 +64,4 @@ fun SongDialogs(vm: PlayerViewModel) {
             dismissButton = { TextButton({ vm.editSong = null }) { Text("Cancel") } },
         )
     }
-    vm.update?.let { release ->
-        AlertDialog(
-            onDismissRequest = { vm.dismissUpdate() },
-            title = { Text("SUDOPLAY ${release.version} is available") },
-            text = { Text("Download the new version, then open the file to install it over this one.") },
-            confirmButton = {
-                TextButton({
-                    vm.dismissUpdate()
-                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(release.apkUrl))) }
-                }) { Text("Download") }
-            },
-            dismissButton = { TextButton({ vm.dismissUpdate() }) { Text("Later") } },
-        )
-    }
 }

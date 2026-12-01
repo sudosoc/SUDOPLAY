@@ -199,7 +199,7 @@ internal fun QueueList(vm: PlayerViewModel) {
                 TextButton({ vm.clearQueueKeepCurrent() }, enabled = vm.queue.size > 1) { Text("Clear") }
             }
             QueueTimeLine(vm)
-            if (vm.queue.size > 2) HintCard(vm.settings, Hints.QUEUE, "Drag the handle to reorder. Tap a song to jump to it.")
+            if (vm.queue.size > 2) HintCard(vm.settings, Hints.QUEUE, "Drag the handle, or hold a song, to move it. Tap a song to jump to it.")
             }
         }
         itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
@@ -207,7 +207,7 @@ internal fun QueueList(vm: PlayerViewModel) {
             val cur = r.index == vm.queueIndex
             Row(
                 Modifier.fillMaxWidth().dragged(reorder, r.key).then(if (reorder.key == r.key) Modifier.background(t.bgTop) else Modifier)
-                    .clickable { vm.jumpTo(r.index) }.padding(start = 4.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
+                    .holdToDrag(reorder, r.key, rows.size > 1).clickable { vm.jumpTo(r.index) }.padding(start = 4.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (rows.size > 1) DragHandle(reorder, r.key) else Spacer(Modifier.width(10.dp))

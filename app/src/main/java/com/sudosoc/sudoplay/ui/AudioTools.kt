@@ -102,7 +102,7 @@ fun JoinScreen(vm: PlayerViewModel, job: JoinJob) {
         LazyColumn(Modifier.weight(1f), state = state) {
             itemsIndexed(order, key = { _, s -> s.id }) { i, s ->
                 Row(
-                    Modifier.fillMaxWidth().dragged(reorder, s.id).background(if (reorder.key == s.id) t.bgTop else androidx.compose.ui.graphics.Color.Transparent).padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().dragged(reorder, s.id).background(if (reorder.key == s.id) t.bgTop else androidx.compose.ui.graphics.Color.Transparent).holdToDrag(reorder, s.id).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DragHandle(reorder, s.id)

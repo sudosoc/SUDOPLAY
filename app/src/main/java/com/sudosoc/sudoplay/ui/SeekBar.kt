@@ -29,10 +29,12 @@ import kotlin.math.max
 import kotlin.math.sin
 
 val SeekStyles: List<Pair<String, String>> = listOf(
-    "classic" to "Classic", "linedot" to "Line + dot", "thick" to "Thick pill", "glow" to "Neon glow",
-    "wave" to "Wave", "segments" to "Segments", "bars" to "Waveform", "dots" to "Dots",
-    "blocks" to "Blocks", "ruler" to "Ruler", "liquid" to "Liquid", "hairline" to "Hairline", "live" to "Live spectrum",
-    "stairs" to "Stairs", "zigzag" to "Zigzag", "tape" to "Tape",
+    "classic" to "Follow the player design",
+    "studio" to "Studio waveform", "neon" to "Neon wave", "knob" to "Porcelain slider",
+    "linedot" to "Line + dot", "thick" to "Thick pill", "glow" to "Neon glow", "hairline" to "Hairline",
+    "wave" to "Wave", "bars" to "Waveform", "mirror" to "Mirror wave", "live" to "Live spectrum",
+    "segments" to "Segments", "dots" to "Dots", "capsule" to "Capsule", "comet" to "Comet",
+    "heartbeat" to "Heartbeat", "mountain" to "Mountains", "double" to "Twin lines", "beads" to "Beads", "liquid" to "Liquid",
 )
 
 /** Real peak envelope of the playing song (160 bins, 0..1) when the analyser has finished; null before that. */
@@ -84,12 +86,15 @@ fun SeekBar(
         }
     }
 
-    val h = when (style) { "bars", "live", "wave", "stairs" -> 52.dp; "ruler" -> 46.dp; else -> 38.dp }
+    val h = when (style) { "studio" -> 66.dp; "neon" -> 60.dp; "bars", "live", "wave", "mirror", "heartbeat", "mountain" -> 52.dp; else -> 38.dp }
     Canvas(modifier.fillMaxWidth().height(h).then(gesture)) {
         val phase = phaseState.value
         val on = t.primary
         val off = t.text.copy(alpha = 0.2f)
         when (style) {
+            "studio" -> studioWave(p, on, if (t.dark) Color.White else t.text, seed, wave)
+            "neon" -> neonWave(p, phase, on, t.secondary, off, seed, wave)
+            "knob" -> porcelainSlider(p, on, t.secondary, t.dark, lerp(t.bgTop, t.bgBottom, 0.5f))
             "linedot" -> {
                 line(2.dp.toPx(), p, on, off)
                 val c = Offset(size.width * p, size.height / 2)
@@ -128,59 +133,12 @@ fun SeekBar(
                 )
             }
             "bars" -> bars(p, on, off, if (wave != null) 80 else 56, seed, 3f, wave)
-            "stairs" -> {
-                val n = 24; val gap = 3.dp.toPx(); val bw = (size.width - gap * (n - 1)) / n
-                for (i in 0 until n) {
-                    val f = (i + 0.5f) / n; val hh = size.height * (0.18f + 0.72f * (i / (n - 1f)))
-                    drawRoundRect(if (f <= p) lerp(on, t.secondary, f) else off, Offset(i * (bw + gap), size.height - hh - 4.dp.toPx()), Size(bw, hh), CornerRadius(2.dp.toPx()))
-                }
-            }
-            "zigzag" -> {
-                val mid = size.height / 2; val x = size.width * p; val step = 9.dp.toPx(); val amp = 7.dp.toPx()
-                fun zz(from: Float, to: Float) = Path().apply {
-                    var px = from; var up = ((from / step).toInt() % 2 == 0)
-                    moveTo(px, mid + if (up) -amp else amp)
-                    while (px < to) { px = (px + step).coerceAtMost(to); up = !up; lineTo(px, mid + if (up) -amp else amp) }
-                }
-                drawPath(zz(x, size.width), off, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                drawPath(zz(0f, x), on, style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                drawCircle(on, 5.dp.toPx(), Offset(x, mid))
-            }
-            "tape" -> {
-                val y = size.height / 2; val x = size.width * p; val n = 60
-                for (i in 0..n) {
-                    val px = size.width * i / n; val major = i % 5 == 0
-                    val len = (if (major) 14 else 7).dp.toPx()
-                    drawLine(if (px <= x) on else off, Offset(px, y - len / 2), Offset(px, y + len / 2), (if (major) 2f else 1.2f).dp.toPx(), StrokeCap.Round)
-                }
-                drawLine(Color.White, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
-                drawCircle(on, 4.dp.toPx(), Offset(x, 2.dp.toPx()))
-            }
             "dots" -> {
                 val n = 30; val y = size.height / 2
                 for (i in 0 until n) {
                     val f = (i + 0.5f) / n
                     drawCircle(if (f <= p) on else off, (if (abs(f - p) < 0.5f / n + 0.015f) 7.dp else 3.dp).toPx(), Offset(size.width * f, y))
                 }
-            }
-            "blocks" -> {
-                val n = 20; val gap = 2.dp.toPx(); val bw = (size.width - gap * (n - 1)) / n; val th = 22.dp.toPx()
-                for (i in 0 until n) drawRect(
-                    if ((i + 0.5f) / n <= p) lerp(on, t.secondary, i / n.toFloat()) else off,
-                    Offset(i * (bw + gap), (size.height - th) / 2), Size(bw, th),
-                )
-            }
-            "ruler" -> {
-                val step = 7.dp.toPx(); var i = 0; var x = 0f
-                while (x <= size.width) {
-                    val big = i % 5 == 0
-                    val len = (if (big) 20.dp else 11.dp).toPx()
-                    drawLine(if (x / size.width <= p) on else off, Offset(x, size.height / 2 - len / 2 + 6.dp.toPx()), Offset(x, size.height / 2 + len / 2 + 6.dp.toPx()), if (big) 2.dp.toPx() else 1.2.dp.toPx(), StrokeCap.Round)
-                    x += step; i++
-                }
-                val nx = size.width * p
-                drawLine(t.secondary, Offset(nx, 2.dp.toPx()), Offset(nx, size.height - 2.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
-                drawCircle(t.secondary, 4.dp.toPx(), Offset(nx, 3.dp.toPx()))
             }
             "liquid" -> {
                 val th = 14.dp.toPx(); val y = (size.height - th) / 2; val x = size.width * p
@@ -213,7 +171,7 @@ fun SeekBar(
                 drawRoundRect(off, Offset(0f, size.height - 4.dp.toPx()), Size(size.width, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
                 drawRoundRect(on, Offset(0f, size.height - 4.dp.toPx()), Size(size.width * p, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
             }
-            else -> { // classic
+            else -> if (!extraSeek(style, p, phase, seed, wave, on, t.secondary, off)) { // classic
                 line(4.dp.toPx(), p, on, off)
                 drawCircle(on, 8.dp.toPx(), Offset(size.width * p, size.height / 2))
             }

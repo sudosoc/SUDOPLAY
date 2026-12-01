@@ -2,6 +2,7 @@ package com.sudosoc.sudoplay.backup
 
 import android.content.Context
 import android.net.Uri
+import com.sudosoc.sudoplay.data.Backup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +59,7 @@ object BackupRunner {
                 targetFor(app, config), PhoneData.items(app, config), config.device, PhoneData.deviceName(),
                 HashCache(File(app.filesDir, "backup_hashes.json")), missing, takeOver,
                 progress = { p -> state = State(running = true, progress = p); onProgress(p) }, stop = { stopAsked || alsoStop() }, restoredFrom = config.restoredFrom,
+                leftOut = { PhoneData.leftOut(it, config) },
             )
             config.lastError = ""
             when (outcome) {
@@ -93,7 +95,10 @@ object BackupRunner {
                 target, wanted, sink, File(app.cacheDir, "restore"),
                 progress = { p -> state = State(running = true, restoring = true, progress = p); onProgress(p) }, stop = { stopAsked },
             )
-            if (settings && wanted.any { it.kind == Kind.SETTINGS } && !sink.applySettings()) throw IOException("The settings in the backup could not be read")
+            if (settings && wanted.any { it.kind == Kind.SETTINGS } && !sink.applySettings()) {
+                if (Backup.replaced) finished = result      // part of it went in: the app still has to start again
+                throw IOException("The settings in the backup could not be read")
+            }
             config.lastError = ""
             config.restoredFrom = manifest.device
             config.question = null
@@ -108,5 +113,5 @@ object BackupRunner {
         }
     }
 
-    fun clearRestored() { if (!busy.get()) state = State() }
+    fun clearRestored() { if (!busy.get()) { state = State(); Backup.replaced = false } }
 }

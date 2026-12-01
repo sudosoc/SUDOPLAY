@@ -1,5 +1,9 @@
 package com.sudosoc.sudoplay.ui
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.items
 import com.sudosoc.sudoplay.*
 import android.content.Intent
 import android.net.Uri
@@ -57,55 +61,41 @@ internal fun AppearancePage(vm: PlayerViewModel, onOpen: (String) -> Unit, onBac
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SubHeader("Appearance", onBack)
         SectionLabel("Themes")
-        NavRow(I.Apps, "App themes", "${Themes.byId(s.theme.value).name} • ${Themes.all.size} themes, ${Themes.all.count { it.live != null }} of them live") { onOpen("app_themes") }
-        NavRow(I.PlayCircle, "Player themes", "${PlayerThemes.byId(s.playerTheme.value).name} • ${PlayerThemes.all.size} looks, live previews") { onOpen("player_themes") }
-        NavRow(I.PlayCircle, "App logo & icon", "${Logos.names[s.appLogo.value.coerceIn(0, Logos.count)]} • ${Logos.count} logos • also changes the launcher icon") { onOpen("logos") }
+        NavRow(I.Apps, "App themes", "${Tr.t(Themes.byId(s.theme.value).name)} • ${Themes.all.size} themes, each with its own artwork") { onOpen("app_themes") }
+        NavRow(I.PlayCircle, "Player designs", "${Tr.t(PlayerThemes.byId(s.playerTheme.value).name)} • ${PlayerThemes.all.size} designs, live previews") { onOpen("player_themes") }
+        NavRow(I.PlayCircle, "App logo & icon", "${Tr.t(Logos.names[s.appLogo.value.coerceIn(0, Logos.count)])} • ${Logos.count} logos • also changes the launcher icon") { onOpen("logos") }
         SectionLabel("Text")
         NavRow(I.TextFields, "Fonts & colors", "${Fonts.byKey(s.fontFamily.value).label} • ${Fonts.all.size} fonts • text, accent color and size") { onOpen("fonts") }
-        SectionLabel("Live backgrounds")
-        RowCard {
-            val tt = LocalSudo.current
-            Column(Modifier.weight(1f)) {
-                Text("Animated backgrounds", color = tt.text, fontWeight = FontWeight.SemiBold)
-                Text("Used by the Live themes and the live player themes. \"With music\" makes pulses and glows follow the bass. Choose Still to save battery.", color = tt.text.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Still", 1 to "Moving", 2 to "With music").forEach { (v, label) ->
-                        val on = s.liveMode.value == v
-                        Text(
-                            label, color = if (on) tt.onAccent else tt.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.clip(RoundedCornerShape(50))
-                                .then(if (on) Modifier.background(Brush.horizontalGradient(listOf(tt.primary, tt.secondary))) else Modifier.border(1.dp, tt.text.copy(alpha = 0.25f), RoundedCornerShape(50)))
-                                .clickable { s.liveMode.set(v) }.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-            }
-        }
-        SectionLabel("Player page")
-        NavRow(I.Tune, "Seek bar style", "${SeekStyles.firstOrNull { it.first == s.seekStyle.value }?.second ?: "Classic"} • ${SeekStyles.size} shapes") { onOpen("seek_styles") }
-        NavRow(I.Palette, "Icon style", "${runCatching { IconStyle.valueOf(s.iconStyle.value) }.getOrDefault(IconStyle.Rounded).label} • ${IconStyle.entries.size} families") { onOpen("icon_styles") }
-        NavRow(I.Extension, "Player buttons", "Choose which buttons are shown") { onOpen("player_buttons") }
-        SectionLabel("App")
-        NavRow(I.Apps, "Navigation bar", "Pick the tabs and move it: ${s.navPos.value}") { onOpen("nav_bar") }
-        SwitchRow("Colors from the cover", "The whole app takes its colors from the song that is playing", s.coverColors.value) { s.coverColors.set(it) }
-        SectionLabel("Home-screen widget")
-        val ctxW = LocalContext.current
-        RowCard {
-            Column(Modifier.weight(1f)) {
-                Text("Widget theme", color = LocalSudo.current.text, fontWeight = FontWeight.SemiBold)
-                Text("Add it from your launcher: three sizes (4×1, 4×2, 2×2) — all follow this theme", color = LocalSudo.current.text.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.sudosoc.sudoplay.widget.WidgetTheme.ids.forEach { (id, label) ->
-                        val on = s.widgetTheme.value == id
-                        val tt = LocalSudo.current
-                        Text(
-                            label, color = if (on) tt.onAccent else tt.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.clip(RoundedCornerShape(50))
-                                .then(if (on) Modifier.background(Brush.horizontalGradient(listOf(tt.primary, tt.secondary))) else Modifier.border(1.dp, tt.text.copy(alpha = 0.25f), RoundedCornerShape(50)))
-                                .clickable { s.widgetTheme.set(id); com.sudosoc.sudoplay.widget.WidgetUpdater.update(ctxW) }.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
+        var more by rememberSaveable { mutableStateOf(false) }
+        MoreRow("More customisation", "Notification, top of the player, seek bar, icons, buttons, tabs, widget", more) { more = !more }
+        if (more) {
+            SectionLabel("Player page")
+            NavRow(I.PlayCircle, "Notification & lock screen", "The picture and buttons of the player outside the app") { onOpen("notification") }
+            NavRow(I.Equalizer, "Top of the player", Tr.t(NowHeaders.name(s.nowHeader.value))) { onOpen("now_header") }
+            NavRow(I.Tune, "Seek bar style", "${Tr.t(SeekStyles.firstOrNull { it.first == s.seekStyle.value }?.second ?: "Classic")} • ${SeekStyles.size} shapes") { onOpen("seek_styles") }
+            NavRow(I.Palette, "Icon style", "${Tr.t(runCatching { IconStyle.valueOf(s.iconStyle.value) }.getOrDefault(IconStyle.Rounded).label)} • ${IconStyle.entries.size} families") { onOpen("icon_styles") }
+            NavRow(I.Extension, "Player buttons", "Choose which buttons are shown") { onOpen("player_buttons") }
+            SectionLabel("App")
+            NavRow(I.Apps, "Navigation bar", "Pick the tabs and move it: ${s.navPos.value}") { onOpen("nav_bar") }
+            SwitchRow("Colors from the cover", "The whole app takes its colors from the song that is playing", s.coverColors.value) { s.coverColors.set(it) }
+            SectionLabel("Home-screen widget")
+            val ctxW = LocalContext.current
+            RowCard {
+                Column(Modifier.weight(1f)) {
+                    Text("Widget theme", color = LocalSudo.current.text, fontWeight = FontWeight.SemiBold)
+                    Text("Add it from your launcher: three sizes (4×1, 4×2, 2×2) — all follow this theme", color = LocalSudo.current.text.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.sudosoc.sudoplay.widget.WidgetTheme.ids.forEach { (id, label) ->
+                            val on = s.widgetTheme.value == id
+                            val tt = LocalSudo.current
+                            Text(
+                                label, color = if (on) tt.onAccent else tt.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.clip(RoundedCornerShape(50))
+                                    .then(if (on) Modifier.background(Brush.horizontalGradient(listOf(tt.primary, tt.secondary))) else Modifier.border(1.dp, tt.text.copy(alpha = 0.25f), RoundedCornerShape(50)))
+                                    .clickable { s.widgetTheme.set(id); com.sudosoc.sudoplay.widget.WidgetUpdater.update(ctxW) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -133,42 +123,27 @@ internal fun AppThemesPage(vm: PlayerViewModel, onBack: () -> Unit) {
 @Composable
 internal fun ThemeCard(th: AppTheme, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(0.85f).clip(shape)
+    val art = rememberThemeArt(th.art, small = true)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
             .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
-            .border(if (selected) 3.dp else 1.dp, if (selected) th.primary else Color.White.copy(alpha = 0.15f), shape)
+            .border(if (selected) 3.dp else 1.dp, if (selected) th.primary else th.text.copy(alpha = 0.14f), shape)
             .clickable(onClick = onClick),
     ) {
-        th.live?.let { LiveLayer(it, listOf(th.bgTop, th.primary, th.secondary, th.text), animated = true) }
-        if (th.style == Style.Glass || th.style == Style.Gradient || th.style == Style.Art) {
-            Box(Modifier.size(90.dp).align(Alignment.TopStart).background(Brush.radialGradient(listOf(th.primary.copy(alpha = 0.45f), Color.Transparent))))
-            Box(Modifier.size(90.dp).align(Alignment.BottomEnd).background(Brush.radialGradient(listOf(th.secondary.copy(alpha = 0.45f), Color.Transparent))))
+        Box(Modifier.fillMaxWidth().aspectRatio(1.25f)) {
+            if (art != null) Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(th.surface, th.primary.copy(alpha = 0.5f)))))
+            if (selected) Icon(I.CheckCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)))
         }
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            val panelShape = RoundedCornerShape(14.dp)
-            val panel = when (th.style) {
-                Style.Solid -> Modifier.background(th.surface, panelShape)
-                Style.Glass, Style.Live -> Modifier.background(if (th.dark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.55f), panelShape)
-                Style.Art -> Modifier.background(if (th.dark) Color.Black.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.6f), panelShape)
-                Style.Gradient -> Modifier.background(Brush.linearGradient(listOf(th.primary.copy(alpha = 0.28f), th.secondary.copy(alpha = 0.22f))), panelShape)
-                Style.Soft -> Modifier.background(th.surface, panelShape).border(1.dp, Color.White.copy(alpha = if (th.dark) 0.07f else 0.8f), panelShape)
-                Style.Outline -> Modifier.border(1.5.dp, th.primary.copy(alpha = 0.7f), panelShape)
-            }
-            Row(Modifier.fillMaxWidth().then(panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(Brush.linearGradient(listOf(th.primary, th.secondary))))
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Box(Modifier.width(44.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(th.text.copy(alpha = 0.8f)))
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.width(28.dp).height(4.dp).clip(RoundedCornerShape(3.dp)).background(th.text.copy(alpha = 0.4f)))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(th.name, color = th.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(th.bgBottom, th.surface, th.primary, th.secondary).forEach {
+                    Box(Modifier.size(15.dp).clip(CircleShape).background(it).border(1.dp, th.text.copy(alpha = 0.35f), CircleShape))
                 }
             }
-            Column {
-                Text(th.name, color = th.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(th.style.label + (th.live?.let { " • ${it.label}" } ?: "") + if (th.dynamic) " • wallpaper colors" else "", color = th.text.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
-            }
         }
-        if (selected) Icon(I.CheckCircle, null, tint = th.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
     }
 }
 
@@ -181,8 +156,8 @@ internal fun PlayerThemesPage(vm: PlayerViewModel, onBack: () -> Unit) {
     val title = vm.current?.title ?: "Midnight Drive"
     val artist = vm.current?.artist ?: "SUDOSOC"
     Column(Modifier.fillMaxSize()) {
-        SubHeader("Player themes", onBack)
-        Text("Each card is the real player page in that theme. \"Classic\" follows your app theme.", color = app.text.copy(alpha = 0.62f),
+        SubHeader("Player designs", onBack)
+        Text("Each card is the real player page. \"Follow the theme\" picks the design made for your app theme.", color = app.text.copy(alpha = 0.62f),
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
         LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             items(PlayerThemes.all, key = { it.id }) { pt ->
@@ -190,7 +165,7 @@ internal fun PlayerThemesPage(vm: PlayerViewModel, onBack: () -> Unit) {
                 val eff = effectiveTheme(app, pt)
                 Column(Modifier.clickable { s.playerTheme.set(pt.id) }) {
                     Box {
-                        PlayerMock(pt, art, btn, s.seekStyle.value, title, artist, Modifier.fillMaxWidth().border(if (selected) 3.dp else 1.dp, if (selected) eff.primary else app.text.copy(alpha = 0.15f), RoundedCornerShape(24.dp)))
+                        PlayerMock(pt, art, btn, s.seekStyle.value, title, artist, Modifier.fillMaxWidth().border(if (selected) 3.dp else 1.dp, if (selected) eff.primary else app.text.copy(alpha = 0.15f), RoundedCornerShape(24.dp)), header = s.nowHeader.value)
                         if (selected) Icon(I.CheckCircle, null, tint = eff.primary, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(26.dp))
                     }
                     Text(pt.name, color = if (selected) app.primary else app.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
@@ -206,9 +181,10 @@ internal fun PlayerThemesPage(vm: PlayerViewModel, onBack: () -> Unit) {
 internal fun SeekStylesPage(vm: PlayerViewModel, onBack: () -> Unit) {
     val t = LocalSudo.current
     val s = vm.settings
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SubHeader("Seek bar style", onBack)
-        SeekStyles.forEach { (id, name) ->
+    // only the rows on screen are drawn: dozens of previews at once would make the page stutter
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+        item { SubHeader("Seek bar style", onBack) }
+        items(SeekStyles, key = { it.first }) { (id, name) ->
             val on = s.seekStyle.value == id
             Column(
                 Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(20.dp))
@@ -222,7 +198,25 @@ internal fun SeekStylesPage(vm: PlayerViewModel, onBack: () -> Unit) {
                 SeekBar(id, 0.42f, {}, {}, seed = 11L, interactive = false, animated = true)
             }
         }
-        Spacer(Modifier.height(24.dp))
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+internal fun NowHeaderPage(vm: PlayerViewModel, onBack: () -> Unit) {
+    val s = vm.settings
+    val song = vm.current
+    val info = HeaderInfo(
+        song?.title ?: "Midnight Drive", song?.artist ?: "SUDOSOC", 82_000L, 215_000L, true,
+        vm.queueIndex, vm.queue.size.coerceAtLeast(12), vm.queue.getOrNull(vm.queueIndex + 1)?.title ?: "Blue Hour",
+    )
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            SubHeader("Top of the player", onBack)
+            HintLine("What shows above the cover. Tapping it in the player opens this list too.")
+        }
+        items(NowHeaders.all, key = { it.first }) { (id, _) -> NowHeaderChoice(id, info, s.nowHeader.value == id) { s.nowHeader.set(id); vm.haptics.click() } }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
@@ -230,11 +224,15 @@ internal fun SeekStylesPage(vm: PlayerViewModel, onBack: () -> Unit) {
 internal fun IconStylesPage(vm: PlayerViewModel, onBack: () -> Unit) {
     val t = LocalSudo.current
     val s = vm.settings
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // only the rows on screen are drawn: dozens of previews at once would make the page stutter
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+        item {
         SubHeader("Icon style", onBack)
         Text("Applies to every icon in the app, including the player.", color = t.text.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
-        IconStyle.entries.forEach { st ->
+        }
+        // the families that redraw every icon come right after the default, where they are seen
+        items((listOf(IconStyle.Rounded) + REDRAWN + IconStyle.entries).distinct(), key = { it.name }) { st ->
             val on = s.iconStyle.value == st.name
             Column(
                 Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().sudoPanel(RoundedCornerShape(20.dp))
@@ -255,7 +253,7 @@ internal fun IconStylesPage(vm: PlayerViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

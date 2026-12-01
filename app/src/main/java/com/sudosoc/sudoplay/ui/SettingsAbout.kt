@@ -71,7 +71,7 @@ internal fun AboutPage(vm: PlayerViewModel, onBack: () -> Unit) {
             "Bass, virtualizer, reverb, loudness, limiter, ReplayGain, crossfade, skip silence, pitch and speed",
         )),
         FeatureGroup(I.Palette, "Looks", listOf(
-            "${Themes.all.size} app themes (${Themes.all.count { it.live != null }} animated) and ${PlayerThemes.all.size} player themes with live backgrounds that follow the bass",
+            "${Themes.all.size} app themes with their own artwork and ${PlayerThemes.all.size} player designs",
             "${Logos.count} logos that also change the launcher icon, ${Fonts.all.size} fonts, 24 text and accent colors, ${IconStyle.entries.size} icon families, seek bar shapes and a movable navigation bar",
             "Cover colors: the whole app can take its palette from the album art",
         )),
@@ -97,6 +97,7 @@ internal fun AboutPage(vm: PlayerViewModel, onBack: () -> Unit) {
             Text("v$APP_VERSION", color = t.primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
         }
         HintLine("A private, offline-first music player for Android that also knows the internet — built for one person first, then shared with friends. No ads, no account, no tracking.")
+        WebsiteCard()
 
         SectionLabel("What it can do")
         groups.forEach { g ->
@@ -113,7 +114,7 @@ internal fun AboutPage(vm: PlayerViewModel, onBack: () -> Unit) {
         }
 
         SectionLabel("Updates")
-        SwitchRow("Check for new versions", "Once a day, asks GitHub which release is the latest. Nothing about you is sent", s.updateCheck.value) { s.updateCheck.set(it) }
+        SwitchRow("Check for new versions", "When you open the app, asks GitHub which release is the latest. A new one is only installed if you agree. Nothing about you is sent", s.updateCheck.value) { s.updateCheck.set(it) }
         RowCard(onClick = { vm.checkForUpdate(asked = true) }) {
             Icon(I.Refresh, null, tint = t.primary)
             Spacer(Modifier.width(12.dp))
@@ -221,3 +222,33 @@ internal fun DevLink(icon: ImageVector, title: String, value: String, onClick: (
         }
     }
 }
+
+/** The app's own site, right under its name: to read about it, or to send a friend the download. */
+@Composable
+private fun WebsiteCard() {
+    val t = LocalSudo.current
+    val ctx = LocalContext.current
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(shape)
+            .background(Brush.linearGradient(listOf(t.primary.copy(alpha = 0.22f), t.secondary.copy(alpha = 0.16f))))
+            .border(1.dp, t.primary.copy(alpha = 0.45f), shape).clickable { openUrl(ctx, SITE) }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(t.primary, t.secondary))), contentAlignment = Alignment.Center) {
+            Icon(I.Explore, null, tint = t.onAccent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("The SUDOPLAY website", color = t.text, fontWeight = FontWeight.Bold)
+            Text("sudoplay.sudosoc.com", color = t.primary, style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton({
+            runCatching {
+                ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "SUDOPLAY\n$SITE"), null))
+            }
+        }) { Icon(I.Share, "Share the website", tint = t.text.copy(alpha = 0.75f)) }
+    }
+}
+
+private const val SITE = "https://sudoplay.sudosoc.com"

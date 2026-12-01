@@ -119,6 +119,7 @@ fun PlayerViewModel.resumeNow() { controller?.let { if (it.mediaItemCount > 0) i
 internal fun PlayerViewModel.lectureSong(s: Song?) = s != null && settings.lectureMode.value && s.durationMs >= settings.lectureMinutes.value * 60_000L
 
 internal fun PlayerViewModel.saveLecture() {
+    if (com.sudosoc.sudoplay.data.Backup.replaced) return   // restored data waits for the restart
     val c = controller ?: return
     val s = current ?: return
     if (!lectureSong(s) || !c.isPlaying) return

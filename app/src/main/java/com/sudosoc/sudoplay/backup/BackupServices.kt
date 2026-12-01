@@ -149,7 +149,8 @@ class BackupJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val config = BackupConfig(this)
-        if (config.where.value.isEmpty() || config.every.value == 0) return false
+        // the one-off run (“when on Wi-Fi”, or the rest of a long one) goes ahead even with automatic backup off
+        if (config.where.value.isEmpty() || (config.every.value == 0 && params.jobId != BackupSchedule.MORE)) return false
         stopped = false
         val started = System.currentTimeMillis()
         var outOfTime = false
@@ -173,7 +174,7 @@ class BackupJobService : JobService() {
 
 object BackupSchedule {
     private const val PERIODIC = 4201
-    private const val MORE = 4202
+    const val MORE = 4202
     private const val DAY = 24 * 60 * 60 * 1000L
 
     private fun job(ctx: Context, id: Int, config: BackupConfig) = JobInfo.Builder(id, ComponentName(ctx, BackupJobService::class.java))
@@ -186,7 +187,8 @@ object BackupSchedule {
         runCatching {
             val config = BackupConfig(ctx)
             val scheduler = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            if (config.where.value.isEmpty() || config.every.value == 0) { scheduler.cancel(PERIODIC); scheduler.cancel(MORE); return }
+            if (config.where.value.isEmpty()) { scheduler.cancel(PERIODIC); scheduler.cancel(MORE); return }
+            if (config.every.value == 0) { scheduler.cancel(PERIODIC); return }
             val wanted = job(ctx, PERIODIC, config).setPeriodic(config.every.value * DAY).setPersisted(true).build()
             val now = scheduler.getPendingJob(PERIODIC)
             // scheduling the same thing again would restart its waiting time

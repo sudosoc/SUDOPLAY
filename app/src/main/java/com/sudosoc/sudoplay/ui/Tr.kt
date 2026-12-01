@@ -41,6 +41,10 @@ fun Text(
     overflow: TextOverflow = TextOverflow.Clip, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, minLines: Int = 1,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null, style: TextStyle = LocalTextStyle.current,
 ) = M3Text(
-    Tr.t(text), modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration, textAlign, lineHeight,
-    overflow, softWrap, maxLines, minLines, onTextLayout, style,
+    Tr.t(text), modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration,
+    // …while still lining up with the side the layout starts on
+    textAlign ?: if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left, lineHeight,
+    overflow, softWrap, maxLines, minLines, onTextLayout,
+    // each string reads in its own direction, so English song titles are not cut or re-ordered in the Arabic layout
+    style.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
 )

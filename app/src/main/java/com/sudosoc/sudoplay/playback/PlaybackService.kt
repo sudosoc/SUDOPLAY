@@ -150,6 +150,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) { if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) stopCrossfade() }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !crossfade.mixing) stopCrossfade() }
             override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED)) updateButtons()
                 if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_POSITION_DISCONTINUITY)) saveQueue()
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED)) {
                     com.sudosoc.sudoplay.widget.WidgetUpdater.publish(applicationContext, player)
@@ -188,29 +189,55 @@ class PlaybackService : MediaLibraryService() {
     private val notifications by lazy { androidx.media3.session.DefaultMediaNotificationProvider(this) }
     private val logoWatch = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "app_logo") notifications.setSmallIcon(com.sudosoc.sudoplay.ui.Logos.smallIcon(this))
+        if (key == NotifButton.KEY_FIRST || key == NotifButton.KEY_SECOND) handler.post { updateButtons() }
     }
 
     // ---- the favorite button on the notification, the lock screen and in the car ----
     private val playlists by lazy { PlaylistStore.shared(applicationContext) }
-    private var shownButton: Pair<Boolean, Boolean>? = null
+    private var shownButtons: List<Pair<String, Int>>? = null
 
     /** The song playing now, when it is one that can be a favorite from here (a file in the library). */
     private fun favoriteTarget(): Long? = exo.currentMediaItem?.mediaId?.toLongOrNull()?.takeIf { it >= 0 }
 
+    /** The chosen extra buttons, each drawn the way things stand now. */
     private fun updateButtons() {
         val s = session ?: return
-        val id = favoriteTarget()
-        val state = (id != null) to (id != null && playlists.isFav(id))
-        if (state == shownButton) return
-        shownButton = state
-        val buttons = if (!state.first) emptyList() else listOf(
-            CommandButton.Builder()
-                .setDisplayName(com.sudosoc.sudoplay.ui.Tr.t(if (state.second) "Remove from favorites" else "Add to favorites"))
-                .setIconResId(if (state.second) R.drawable.ic_n_fav else R.drawable.ic_n_fav_border)
-                .setSessionCommand(SessionCommand(CMD_FAV, Bundle.EMPTY))
-                .build()
-        )
-        s.setCustomLayout(ImmutableList.copyOf(buttons))
+        val prefs = getSharedPreferences("sudoplay", MODE_PRIVATE)
+        fun words(text: String) = com.sudosoc.sudoplay.ui.Tr.t(text)
+        val shown = NotifButton.chosen(prefs.getString(NotifButton.KEY_FIRST, null), prefs.getString(NotifButton.KEY_SECOND, null)).mapNotNull { b ->
+            val (name, icon) = when (b) {
+                NotifButton.Favorite -> {
+                    val id = favoriteTarget() ?: return@mapNotNull null
+                    if (playlists.isFav(id)) "Remove from favorites" to R.drawable.ic_n_fav else "Add to favorites" to R.drawable.ic_n_fav_border
+                }
+                NotifButton.Shuffle -> "Shuffle" to if (exo.shuffleModeEnabled) R.drawable.ic_n_shuffle_on else R.drawable.ic_n_shuffle
+                NotifButton.Repeat -> "Repeat" to when (exo.repeatMode) { Player.REPEAT_MODE_ONE -> R.drawable.ic_n_repeat_one; Player.REPEAT_MODE_ALL -> R.drawable.ic_n_repeat_on; else -> R.drawable.ic_n_repeat }
+                NotifButton.Sleep -> "Stop after this song" to if (exo.pauseAtEndOfMediaItems) R.drawable.ic_n_sleep_on else R.drawable.ic_n_sleep
+                else -> b.label to b.icon
+            }
+            Triple(b.command, words(name), icon)
+        }
+        val state = shown.map { it.first to it.third }
+        if (state == shownButtons) return
+        shownButtons = state
+        s.setCustomLayout(ImmutableList.copyOf(shown.map { (command, name, icon) ->
+            CommandButton.Builder().setDisplayName(name).setIconResId(icon).setSessionCommand(SessionCommand(command, Bundle.EMPTY)).build()
+        }))
+    }
+
+    /** True when [action] was one of the notification's buttons. */
+    private fun pressed(action: String): Boolean {
+        when (NotifButton.entries.firstOrNull { it != NotifButton.None && it.command == action } ?: return false) {
+            NotifButton.Favorite -> favoriteTarget()?.let { playlists.toggleFav(it) }
+            NotifButton.Shuffle -> exo.shuffleModeEnabled = !exo.shuffleModeEnabled
+            NotifButton.Repeat -> exo.repeatMode = when (exo.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
+            NotifButton.Back -> exo.seekTo((exo.currentPosition - 10_000).coerceAtLeast(0))
+            NotifButton.Forward -> exo.seekTo((exo.currentPosition + 10_000).coerceAtMost(exo.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
+            NotifButton.Sleep -> exo.pauseAtEndOfMediaItems = !exo.pauseAtEndOfMediaItems
+            NotifButton.None -> {}
+        }
+        updateButtons()
+        return true
     }
 
     private fun newPlayer(processor: FxProcessor, handleFocus: Boolean): ExoPlayer {
@@ -276,6 +303,8 @@ class PlaybackService : MediaLibraryService() {
         applyVolume()
         FxBus.set(st)
     }
+
+    private fun buttonCommands() = NotifButton.entries.filter { it != NotifButton.None }.map { SessionCommand(it.command, Bundle.EMPTY) }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
@@ -358,12 +387,12 @@ class PlaybackService : MediaLibraryService() {
                 val base = super.onConnect(session, controller)
                 if (!base.isAccepted) return base
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(base.availableSessionCommands.buildUpon().add(SessionCommand(CMD_FAV, Bundle.EMPTY)).build())
+                    .setAvailableSessionCommands(base.availableSessionCommands.buildUpon().apply { buttonCommands().forEach { add(it) } }.build())
                     .setAvailablePlayerCommands(base.availablePlayerCommands)
                     .build()
             }
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                .add(SessionCommand(CMD_FAV, Bundle.EMPTY))
+                .apply { buttonCommands().forEach { add(it) } }
                 .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_INFO, Bundle.EMPTY))
                 .add(SessionCommand(CMD_EQ_SET, Bundle.EMPTY))
@@ -380,12 +409,9 @@ class PlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            // the favorite button is on the system's notification and in the car; everything else is for this app only
-            if (customCommand.customAction == CMD_FAV && (controller.packageName == packageName || allowed(controller) || session.isMediaNotificationController(controller))) {
-                favoriteTarget()?.let { playlists.toggleFav(it) }
-                updateButtons()
+            // the extra buttons are on the system's notification and in the car; everything else is for this app only
+            if ((controller.packageName == packageName || allowed(controller) || session.isMediaNotificationController(controller)) && pressed(customCommand.customAction))
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-            }
             if (controller.packageName != packageName) return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
             when (customCommand.customAction) {
                 CMD_SLEEP -> {
@@ -456,11 +482,21 @@ class SudoBitmapLoader(private val ctx: Context) : BitmapLoader {
 
     override fun supportsMimeType(mimeType: String) = true
 
+    /** The chosen design, read for every picture so a change shows from the next song. */
+    private fun dressed(art: Bitmap?): Bitmap {
+        val style = ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString(NotifArt.KEY, NotifArt.DEFAULT) ?: NotifArt.DEFAULT
+        // should drawing ever fail, the plain cover is still shown
+        // a song without a picture wears the theme's artwork
+        val picture = art ?: runCatching {
+            val theme = com.sudosoc.sudoplay.ui.Themes.byId(ctx.getSharedPreferences("sudoplay", Context.MODE_PRIVATE).getString("theme", "amoled") ?: "amoled")
+            if (theme.art == 0) null else BitmapFactory.decodeResource(ctx.resources, theme.art, BitmapFactory.Options().apply { inScaled = false; inSampleSize = 2 })
+        }.getOrNull()
+        return runCatching { NotifArt.render(style, picture) }.getOrNull() ?: picture ?: error("no artwork")
+    }
+
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
-        exec.submit(Callable<Bitmap> {
-            BitmapFactory.decodeByteArray(data, 0, data.size) ?: error("decode failed")
-        })
+        exec.submit(Callable<Bitmap> { dressed(BitmapFactory.decodeByteArray(data, 0, data.size)) })
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
-        exec.submit(Callable<Bitmap> { ArtLoader.load(ctx, uri, 512) ?: error("no artwork") })
+        exec.submit(Callable<Bitmap> { dressed(ArtLoader.load(ctx, uri, 512)) })
 }
